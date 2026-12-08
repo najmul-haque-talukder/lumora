@@ -1,6 +1,9 @@
 package com.example.lumora.ui.gallery
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -60,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +80,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.lumora.data.model.EditDocument
 import com.example.lumora.ui.theme.LumoraBorder
@@ -102,11 +110,71 @@ fun GalleryScreen(
     var isSearchVisible by remember { mutableStateOf(false) }
     var isSortMenuExpanded by remember { mutableStateOf(false) }
 
+    val requiredStoragePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    var hasMediaPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, requiredStoragePermission) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        hasMediaPermission = isGranted
+        if (isGranted) {
+            viewModel.loadPhotos()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(context, requiredStoragePermission) == PackageManager.PERMISSION_GRANTED
+                if (granted != hasMediaPermission) {
+                    hasMediaPermission = granted
+                    if (granted) {
+                        viewModel.loadPhotos()
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris: List<Uri> ->
         val uriStrings = uris.map { it.toString() }
-        viewModel.addPhotosFromPicker(uriStrings)
+        if (uriStrings.isNotEmpty()) {
+            viewModel.addPhotosFromPicker(uriStrings)
+        }
+    }
+
+    val getContentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let { viewModel.addPhotosFromPicker(listOf(it.toString())) }
+    }
+
+    val launchPhotoPicker = {
+        if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
+            photoPickerLauncher.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                )
+            )
+        } else {
+            getContentLauncher.launch("image/*")
+        }
     }
 
     Column(
@@ -155,13 +223,7 @@ fun GalleryScreen(
                     IconButton(onClick = { isSearchVisible = !isSearchVisible }) {
                         Icon(Icons.Rounded.Search, contentDescription = "Search", tint = LumoraTextLight)
                     }
-                    IconButton(onClick = {
-                        photoPickerLauncher.launch(
-                            androidx.activity.result.PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly
-                            )
-                        )
-                    }) {
+                    IconButton(onClick = { launchPhotoPicker() }) {
                         Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = "Import Photo", tint = LumoraGold)
                     }
                     Box {
@@ -251,6 +313,57 @@ fun GalleryScreen(
             }
         }
 
+        // Media Permission Banner if storage permission is missing
+        if (!hasMediaPermission) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = LumoraSurface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, LumoraGold.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Media Permission Required",
+                            color = LumoraTextLight,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Grant media permission to view and import local device photos in LUMORA.",
+                            color = LumoraTextMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Button(
+                        onClick = { mediaPermissionLauncher.launch(requiredStoragePermission) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LumoraGold,
+                            contentColor = LumoraDarkBg
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Grant Media Permission",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
         // Photo Grid
         if (photos.isEmpty()) {
             Box(
@@ -280,6 +393,19 @@ fun GalleryScreen(
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center
                     )
+                    if (!hasMediaPermission) {
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Button(
+                            onClick = { mediaPermissionLauncher.launch(requiredStoragePermission) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LumoraGold,
+                                contentColor = LumoraDarkBg
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Grant Media Permission", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         } else {

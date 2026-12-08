@@ -1,8 +1,14 @@
 package com.example.lumora.ui.gallery
 
+import android.Manifest
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.lumora.data.model.FilterCatalog
@@ -106,7 +112,62 @@ class GalleryViewModel @Inject constructor(
                 }
             }
 
-            // 2. Load edited projects from repository
+            // 2. Load device photos from MediaStore if storage permission is granted
+            try {
+                val storagePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Manifest.permission.READ_MEDIA_IMAGES
+                } else {
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                }
+                if (ContextCompat.checkSelfPermission(context, storagePermission) == PackageManager.PERMISSION_GRANTED) {
+                    val projection = arrayOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media.WIDTH,
+                        MediaStore.Images.Media.HEIGHT
+                    )
+                    val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC"
+                    context.contentResolver?.query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        projection,
+                        null,
+                        null,
+                        sortOrder
+                    )?.use { cursor ->
+                        val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                        val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                        val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+                        val widthColumn = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
+                        val heightColumn = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
+
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getLong(idColumn)
+                            val name = cursor.getString(nameColumn) ?: "Device Photo"
+                            val dateTaken = cursor.getLong(dateColumn)
+                            val width = if (widthColumn >= 0) cursor.getInt(widthColumn) else 1920
+                            val height = if (heightColumn >= 0) cursor.getInt(heightColumn) else 1080
+                            val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+
+                            photosList.add(
+                                GalleryPhoto(
+                                    uri = contentUri.toString(),
+                                    title = name,
+                                    dateTaken = if (dateTaken > 0) dateTaken else System.currentTimeMillis(),
+                                    resolution = "${width}x${height}",
+                                    filterName = null,
+                                    isLumoraCapture = false,
+                                    isEdited = false
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                // Ignore exception in unit test or non-Android environment
+            }
+
+            // 3. Load edited projects from repository
             editProjectRepository.getAllProjects().collect { projects ->
                 val projectPhotos = projects.map { doc ->
                     val filterName = FilterCatalog.getFilterById(doc.filterId)?.name ?: "Preset #${doc.filterId}"

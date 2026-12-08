@@ -82,18 +82,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.lumora.core.camera.CameraManager
 import com.example.lumora.core.filter.FilterEngine
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.lumora.data.model.AspectRatioOption
 import com.example.lumora.data.model.FlashMode
 import com.example.lumora.data.model.GridOverlayType
 import com.example.lumora.data.model.TimerOption
 import com.example.lumora.ui.theme.IbmPlexSansCondensed
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import kotlinx.coroutines.launch
 import java.io.File
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun CameraScreen(
     viewModel: CameraViewModel,
@@ -104,11 +107,37 @@ fun CameraScreen(
     onPhotoCapturedNav: (String) -> Unit = {},
     onNavigateToFilmRoll: () -> Unit = {}
 ) {
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
+    val context = LocalContext.current
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
 
-    if (!cameraPermissionState.status.isGranted) {
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        hasCameraPermission = isGranted
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    if (!hasCameraPermission) {
         CameraPermissionRequestScreen(
-            onRequestPermission = { cameraPermissionState.launchPermissionRequest() }
+            onRequestPermission = {
+                permissionLauncher.launch(Manifest.permission.CAMERA)
+            }
         )
     } else {
         CameraContent(
@@ -605,11 +634,26 @@ fun CameraPermissionRequestScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFD6A15D).copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Cameraswitch,
+                contentDescription = null,
+                tint = Color(0xFFD6A15D),
+                modifier = Modifier.size(36.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(20.dp))
         Text(
             text = "Camera Permission Required",
             color = Color(0xFFF4F0E8),
             fontFamily = IbmPlexSansCondensed,
-            fontSize = 20.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -620,19 +664,19 @@ fun CameraPermissionRequestScreen(
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(28.dp))
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFFD6A15D))
                 .clickable { onRequestPermission() }
-                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .padding(horizontal = 28.dp, vertical = 14.dp)
         ) {
             Text(
-                text = "Grant Permission",
+                text = "Grant Camera Permission",
                 color = Color(0xFF101010),
                 fontFamily = IbmPlexSansCondensed,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
         }

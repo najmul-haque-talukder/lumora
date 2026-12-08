@@ -105,10 +105,10 @@ class EditorViewModel @Inject constructor(
      * Initializes the editor with an image path and optional existing project ID.
      */
     fun initImage(imagePath: String, projectId: String? = null) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             _uiState.update { it.copy(isProcessingPreview = true) }
 
-            val loadedFull = loadBitmap(imagePath)
+            val loadedFull = withContext(Dispatchers.IO) { loadBitmap(imagePath) }
             fullResolutionBitmap = loadedFull
 
             var initialDoc = EditDocument(
