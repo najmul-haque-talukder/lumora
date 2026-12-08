@@ -1,0 +1,157 @@
+package com.example.lumora.core.filter
+
+import com.example.lumora.data.model.AdjustmentParameters
+import com.example.lumora.data.model.DateStampConfig
+import com.example.lumora.data.model.DateStampFormat
+import com.example.lumora.data.model.FilterCatalog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
+
+class FilterEngineTest {
+
+    private lateinit var filterEngine: FilterEngine
+    private lateinit var dateStampRenderer: DateStampRenderer
+
+    @Before
+    fun setUp() {
+        filterEngine = FilterEngine()
+        dateStampRenderer = DateStampRenderer()
+    }
+
+    @Test
+    fun calculateBlendedParameters_fullIntensity_returnsOriginalParameters() {
+        val originalParams = AdjustmentParameters(
+            exposure = 0.2f,
+            brightness = -0.1f,
+            contrast = 0.3f,
+            saturation = 0.4f,
+            vibrance = 0.15f,
+            temperature = 0.25f,
+            tint = -0.05f,
+            grain = 0.5f,
+            fade = 0.3f,
+            vignette = 0.4f,
+            glow = 0.2f,
+            lightLeak = 0.35f,
+            chromaticAberration = 0.1f
+        )
+
+        val blended = filterEngine.calculateBlendedParameters(originalParams, 1.0f)
+
+        assertEquals(0.2f, blended.exposure, 0.001f)
+        assertEquals(-0.1f, blended.brightness, 0.001f)
+        assertEquals(0.3f, blended.contrast, 0.001f)
+        assertEquals(0.4f, blended.saturation, 0.001f)
+        assertEquals(0.15f, blended.vibrance, 0.001f)
+        assertEquals(0.25f, blended.temperature, 0.001f)
+        assertEquals(-0.05f, blended.tint, 0.001f)
+        assertEquals(0.5f, blended.grain, 0.001f)
+        assertEquals(0.3f, blended.fade, 0.001f)
+        assertEquals(0.4f, blended.vignette, 0.001f)
+        assertEquals(0.2f, blended.glow, 0.001f)
+        assertEquals(0.35f, blended.lightLeak, 0.001f)
+        assertEquals(0.1f, blended.chromaticAberration, 0.001f)
+    }
+
+    @Test
+    fun calculateBlendedParameters_zeroIntensity_returnsZeroParameters() {
+        val originalParams = AdjustmentParameters(
+            exposure = 0.5f,
+            contrast = 0.5f,
+            saturation = 0.8f,
+            grain = 0.4f,
+            vignette = 0.3f
+        )
+
+        val blended = filterEngine.calculateBlendedParameters(originalParams, 0.0f)
+
+        assertEquals(0.0f, blended.exposure, 0.001f)
+        assertEquals(0.0f, blended.contrast, 0.001f)
+        assertEquals(0.0f, blended.saturation, 0.001f)
+        assertEquals(0.0f, blended.grain, 0.001f)
+        assertEquals(0.0f, blended.vignette, 0.001f)
+    }
+
+    @Test
+    fun calculateBlendedParameters_halfIntensity_scalesParametersHalf() {
+        val originalParams = AdjustmentParameters(
+            exposure = 0.4f,
+            contrast = -0.2f,
+            saturation = 0.6f,
+            grain = 0.8f,
+            vignette = 0.5f
+        )
+
+        val blended = filterEngine.calculateBlendedParameters(originalParams, 0.5f)
+
+        assertEquals(0.2f, blended.exposure, 0.001f)
+        assertEquals(-0.1f, blended.contrast, 0.001f)
+        assertEquals(0.3f, blended.saturation, 0.001f)
+        assertEquals(0.4f, blended.grain, 0.001f)
+        assertEquals(0.25f, blended.vignette, 0.001f)
+    }
+
+    @Test
+    fun calculateBlendedParameters_clampedIntensity_handlesOutOfBoundsValues() {
+        val originalParams = AdjustmentParameters(exposure = 0.5f, grain = 0.4f)
+
+        val negativeBlended = filterEngine.calculateBlendedParameters(originalParams, -0.5f)
+        assertEquals(0.0f, negativeBlended.exposure, 0.001f)
+        assertEquals(0.0f, negativeBlended.grain, 0.001f)
+
+        val overflowBlended = filterEngine.calculateBlendedParameters(originalParams, 1.5f)
+        assertEquals(0.5f, overflowBlended.exposure, 0.001f)
+        assertEquals(0.4f, overflowBlended.grain, 0.001f)
+    }
+
+    @Test
+    fun filterCatalogPresets_allBlendedParametersCalculatedSuccessfully() {
+        FilterCatalog.filters.forEach { filter ->
+            val blended100 = filterEngine.calculateBlendedParameters(filter.parameters, 1.0f)
+            val blended50 = filterEngine.calculateBlendedParameters(filter.parameters, 0.5f)
+            val blended0 = filterEngine.calculateBlendedParameters(filter.parameters, 0.0f)
+
+            assertNotNull(blended100)
+            assertNotNull(blended50)
+            assertNotNull(blended0)
+
+            assertEquals(0.0f, blended0.exposure, 0.001f)
+            assertEquals(0.0f, blended0.grain, 0.001f)
+        }
+    }
+
+    @Test
+    fun agslShaderCode_containsRequiredUniformsAndFunctions() {
+        val shaderCode = FilterEngine.AGSL_SHADER_CODE
+        assertTrue(shaderCode.contains("uniform shader image;"))
+        assertTrue(shaderCode.contains("uniform float2 resolution;"))
+        assertTrue(shaderCode.contains("uniform float exposure;"))
+        assertTrue(shaderCode.contains("uniform float intensity;"))
+        assertTrue(shaderCode.contains("half4 main(float2 fragCoord)"))
+    }
+
+    @Test
+    fun dateStampRenderer_formatsDateTextCorrectly() {
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            set(1998, Calendar.MAY, 24, 12, 0, 0)
+        }
+        val date = calendar.time
+
+        val configYyMmDd = DateStampConfig(format = DateStampFormat.YY_MM_DD)
+        val resultYyMmDd = dateStampRenderer.formatDateText(configYyMmDd, date)
+        assertEquals("'98 05 24", resultYyMmDd)
+
+        val configYyyyMmDd = DateStampConfig(format = DateStampFormat.YYYY_MM_DD)
+        val resultYyyyMmDd = dateStampRenderer.formatDateText(configYyyyMmDd, date)
+        assertEquals("1998/05/24", resultYyyyMmDd)
+
+        val configCustom = DateStampConfig(format = DateStampFormat.CUSTOM, customText = "LUMORA VINTAGE")
+        val resultCustom = dateStampRenderer.formatDateText(configCustom, date)
+        assertEquals("LUMORA VINTAGE", resultCustom)
+    }
+}
