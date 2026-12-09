@@ -1,6 +1,7 @@
 package com.example.lumora.ui.filters
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -40,7 +40,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ScrollableTabRow
@@ -62,14 +61,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.lumora.core.filter.FilterEngine
+import com.example.lumora.core.filter.FilterSampleGenerator
 import com.example.lumora.data.model.FilterPreset
 import com.example.lumora.ui.theme.LumoraBorder
 import com.example.lumora.ui.theme.LumoraDarkBg
@@ -88,6 +90,7 @@ fun FilterLibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val filters by viewModel.displayedFilters.collectAsState()
+    val filterEngine = remember { FilterEngine() }
 
     var isSearchVisible by remember { mutableStateOf(false) }
 
@@ -203,6 +206,7 @@ fun FilterLibraryScreen(
                     val isFavorite = uiState.favoriteFilterIds.contains(filter.id)
                     FilterCardItem(
                         filter = filter,
+                        filterEngine = filterEngine,
                         isFavorite = isFavorite,
                         onClick = { viewModel.showFilterDetail(filter) },
                         onToggleFavorite = { viewModel.toggleFavorite(filter.id) }
@@ -216,6 +220,7 @@ fun FilterLibraryScreen(
     uiState.selectedFilterDetail?.let { detail ->
         FilterDetailModal(
             detailState = detail,
+            filterEngine = filterEngine,
             onIntensityChange = { viewModel.updateDetailIntensity(it) },
             onBeforeAfterToggle = { viewModel.toggleDetailBeforeAfter(it) },
             onDismiss = { viewModel.dismissDetailModal() },
@@ -234,11 +239,17 @@ fun FilterLibraryScreen(
 @Composable
 fun FilterCardItem(
     filter: FilterPreset,
+    filterEngine: FilterEngine,
     isFavorite: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val samplePreviewBitmap = remember(filter.id) {
+        val base = FilterSampleGenerator.getBaseSampleBitmap()
+        filterEngine.applyFilter(base, filter, 1.0f).asImageBitmap()
+    }
+
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = LumoraSurface),
@@ -249,38 +260,31 @@ fun FilterCardItem(
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Gradient / Sample Filter Aesthetic Representation
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                LumoraGold.copy(alpha = 0.35f),
-                                Color(0xFF221A12),
-                                LumoraDarkBg
-                            )
-                        )
-                    )
+            // Live Filtered Sample Image Bitmap Preview
+            Image(
+                bitmap = samplePreviewBitmap,
+                contentDescription = filter.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
 
-            // Category tag
+            // Category tag overlay
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(6.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = filter.category.displayName,
                     fontSize = 8.sp,
-                    color = LumoraTextMuted,
+                    color = LumoraGold,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
-            // Favorite button
+            // Favorite button overlay
             IconButton(
                 onClick = onToggleFavorite,
                 modifier = Modifier
@@ -290,17 +294,17 @@ fun FilterCardItem(
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Favorite",
-                    tint = if (isFavorite) Color.Red else LumoraTextLight.copy(alpha = 0.7f),
+                    tint = if (isFavorite) Color.Red else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(18.dp)
                 )
             }
 
-            // Bottom Name & Details
+            // Bottom Translucent Dark Name & Description Panel
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.75f))
+                    .background(Color.Black.copy(alpha = 0.8f))
                     .padding(8.dp)
             ) {
                 Text(
@@ -313,7 +317,7 @@ fun FilterCardItem(
                 )
                 Text(
                     text = filter.description,
-                    color = LumoraTextMuted,
+                    color = LumoraTextLight.copy(alpha = 0.85f),
                     fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -326,6 +330,7 @@ fun FilterCardItem(
 @Composable
 fun FilterDetailModal(
     detailState: FilterDetailState,
+    filterEngine: FilterEngine,
     onIntensityChange: (Float) -> Unit,
     onBeforeAfterToggle: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -333,6 +338,15 @@ fun FilterDetailModal(
     onApplyInEditor: () -> Unit
 ) {
     val filter = detailState.filter
+
+    val samplePreviewBitmap = remember(filter.id, detailState.intensity, detailState.showOriginal) {
+        val base = FilterSampleGenerator.getBaseSampleBitmap()
+        if (detailState.showOriginal) {
+            base.asImageBitmap()
+        } else {
+            filterEngine.applyFilter(base, filter, detailState.intensity).asImageBitmap()
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -361,19 +375,12 @@ fun FilterDetailModal(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Sample Preview Box with Before / After hold
+                // Sample Preview Box with Live Filtered Image & Hold Before / After
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            brush = if (detailState.showOriginal) {
-                                Brush.linearGradient(listOf(Color(0xFF333333), Color(0xFF1A1A1A)))
-                            } else {
-                                Brush.linearGradient(listOf(LumoraGold.copy(alpha = detailState.intensity), Color(0xFF2B1D0E), LumoraDarkBg))
-                            }
-                        )
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onPress = {
@@ -385,25 +392,36 @@ fun FilterDetailModal(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Rounded.Compare,
-                            contentDescription = null,
-                            tint = LumoraGold,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (detailState.showOriginal) "ORIGINAL (BEFORE)" else "FILTERED (${(detailState.intensity * 100).toInt()}%)",
-                            color = LumoraTextLight,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Hold box to view original",
-                            color = LumoraTextMuted,
-                            fontSize = 10.sp
-                        )
+                    Image(
+                        bitmap = samplePreviewBitmap,
+                        contentDescription = filter.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Overlay indicator badge
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                            .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Compare,
+                                contentDescription = null,
+                                tint = LumoraGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (detailState.showOriginal) "ORIGINAL (BEFORE)" else "FILTERED (${(detailState.intensity * 100).toInt()}%)",
+                                color = LumoraTextLight,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 

@@ -23,5 +23,6 @@ data class AdjustmentParameters(
     val halation: Float = 0f,            // 0.0 to 1.0
     val lightLeak: Float = 0f,           // 0.0 to 1.0
     val chromaticAberration: Float = 0f, // 0.0 to 1.0
+    val softFocus: Float = 0f,           // 0.0 to 1.0
     val lutName: String? = null
 )

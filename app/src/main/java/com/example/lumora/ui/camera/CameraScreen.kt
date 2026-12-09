@@ -1,15 +1,15 @@
 package com.example.lumora.ui.camera
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.util.Range
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.FlashAuto
@@ -52,6 +51,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrixColorFilter
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -79,23 +78,20 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.lumora.core.camera.CameraManager
-import com.example.lumora.core.filter.FilterEngine
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.DisposableEffect
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.lumora.core.camera.CameraManager
+import com.example.lumora.core.camera.CameraMode
+import com.example.lumora.core.filter.FilterEngine
 import com.example.lumora.data.model.AspectRatioOption
 import com.example.lumora.data.model.FlashMode
 import com.example.lumora.data.model.GridOverlayType
 import com.example.lumora.data.model.TimerOption
 import com.example.lumora.ui.theme.IbmPlexSansCondensed
 import kotlinx.coroutines.launch
-import java.io.File
+import java.util.Locale
 
 @Composable
 fun CameraScreen(
@@ -115,9 +111,15 @@ fun CameraScreen(
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        hasCameraPermission = isGranted
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        hasCameraPermission = permissions[Manifest.permission.CAMERA] == true
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -136,7 +138,7 @@ fun CameraScreen(
     if (!hasCameraPermission) {
         CameraPermissionRequestScreen(
             onRequestPermission = {
-                permissionLauncher.launch(Manifest.permission.CAMERA)
+                permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
             }
         )
     } else {
@@ -164,29 +166,32 @@ fun CameraContent(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
 
     var previewView: PreviewView? by remember { mutableStateOf(null) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
 
-    // Rebind camera when lens, aspect ratio, or flash changes
-    LaunchedEffect(uiState.lensFacing, uiState.aspectRatio, uiState.flashMode, previewView) {
-        previewView?.let { pView ->
-            cameraManager.bindCamera(
-                previewView = pView,
-                lifecycleOwner = lifecycleOwner,
-                lensFacing = uiState.lensFacing,
-                flashMode = uiState.flashMode,
-                aspectRatio = uiState.aspectRatio
-            )
-            val range = cameraManager.getExposureRange()
-            viewModel.updateExposureRange(range)
+    // Rebind camera when lens, aspect ratio, flash mode, cameraMode, previewView, or lifecycle state updates
+    LaunchedEffect(uiState.lensFacing, uiState.aspectRatio, uiState.flashMode, uiState.cameraMode, previewView, lifecycleState) {
+        if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            previewView?.let { pView ->
+                cameraManager.bindCamera(
+                    previewView = pView,
+                    lifecycleOwner = lifecycleOwner,
+                    lensFacing = uiState.lensFacing,
+                    flashMode = uiState.flashMode,
+                    aspectRatio = uiState.aspectRatio,
+                    cameraMode = uiState.cameraMode
+                )
+                val range = cameraManager.getExposureRange()
+                viewModel.updateExposureRange(range)
+            }
         }
     }
 
     val accentGold = Color(0xFFD6A15D)
     val darkBackground = Color(0xFF101010)
 
-    // Calculate aspect ratio float for preview container
     val containerAspectRatio = when (uiState.aspectRatio) {
         AspectRatioOption.RATIO_4_3 -> 3f / 4f
         AspectRatioOption.RATIO_16_9 -> 9f / 16f
@@ -262,6 +267,7 @@ fun CameraContent(
                         factory = { ctx ->
                             PreviewView(ctx).apply {
                                 scaleType = PreviewView.ScaleType.FILL_CENTER
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                                 previewView = this
                             }
                         },
@@ -316,7 +322,40 @@ fun CameraContent(
                         }
                     }
 
-                    // Timer Countdown Overlay
+                    // Active Video Recording Timer Indicator
+                    if (uiState.isRecordingVideo) {
+                        val mins = uiState.recordingDurationSeconds / 60
+                        val secs = uiState.recordingDurationSeconds % 60
+                        val timerStr = String.format(Locale.US, "%02d:%02d", mins, secs)
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 16.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black.copy(alpha = 0.7f))
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Red)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = timerStr,
+                                    color = Color.White,
+                                    fontFamily = IbmPlexSansCondensed,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    // Timer Countdown Overlay for Photo Mode
                     uiState.timerCountdown?.let { count ->
                         Box(
                             modifier = Modifier
@@ -356,8 +395,52 @@ fun CameraContent(
                 accentColor = accentGold
             )
 
+            // Mode Toggle Switch [ PHOTO | VIDEO ]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF101010))
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (uiState.cameraMode == CameraMode.PHOTO) accentGold.copy(alpha = 0.25f) else Color.Transparent)
+                        .clickable { viewModel.setCameraMode(CameraMode.PHOTO) }
+                        .padding(horizontal = 18.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "PHOTO",
+                        color = if (uiState.cameraMode == CameraMode.PHOTO) accentGold else Color.White.copy(alpha = 0.6f),
+                        fontFamily = IbmPlexSansCondensed,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (uiState.cameraMode == CameraMode.VIDEO) Color.Red.copy(alpha = 0.25f) else Color.Transparent)
+                        .clickable { viewModel.setCameraMode(CameraMode.VIDEO) }
+                        .padding(horizontal = 18.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "VIDEO",
+                        color = if (uiState.cameraMode == CameraMode.VIDEO) Color.Red else Color.White.copy(alpha = 0.6f),
+                        fontFamily = IbmPlexSansCondensed,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             // Bottom Shutter & Controls Bar
             CameraBottomBar(
+                cameraMode = uiState.cameraMode,
+                isRecordingVideo = uiState.isRecordingVideo,
                 recentPhoto = uiState.recentCapturedPhoto,
                 isCapturing = uiState.isCapturing,
                 accentColor = accentGold,
@@ -366,6 +449,9 @@ fun CameraContent(
                     viewModel.triggerPhotoCapture(cameraManager) { savedFile ->
                         onPhotoCapturedNav(savedFile.absolutePath)
                     }
+                },
+                onVideoCaptureClick = {
+                    viewModel.toggleVideoRecording(cameraManager)
                 },
                 onSwitchCameraClick = { viewModel.toggleLens() }
             )
@@ -398,7 +484,6 @@ fun CameraTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Flash mode icon
         IconButton(onClick = onFlashClick, modifier = Modifier.size(40.dp)) {
             Icon(
                 imageVector = when (flashMode) {
@@ -412,7 +497,6 @@ fun CameraTopBar(
             )
         }
 
-        // Timer icon
         IconButton(onClick = onTimerClick, modifier = Modifier.size(40.dp)) {
             Icon(
                 imageVector = when (timerOption) {
@@ -425,7 +509,6 @@ fun CameraTopBar(
             )
         }
 
-        // Grid overlay icon
         IconButton(onClick = onGridClick, modifier = Modifier.size(40.dp)) {
             Icon(
                 imageVector = Icons.Outlined.Grid3x3,
@@ -434,7 +517,6 @@ fun CameraTopBar(
             )
         }
 
-        // Aspect Ratio Badge
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
@@ -451,7 +533,6 @@ fun CameraTopBar(
             )
         }
 
-        // Exposure Compensation Toggle
         IconButton(onClick = onExposureClick, modifier = Modifier.size(40.dp)) {
             Icon(
                 imageVector = Icons.Outlined.LightMode,
@@ -460,7 +541,6 @@ fun CameraTopBar(
             )
         }
 
-        // Settings Button
         IconButton(onClick = onSettingsClick, modifier = Modifier.size(40.dp)) {
             Icon(
                 imageVector = Icons.Outlined.Settings,
@@ -509,11 +589,14 @@ fun ExposureSliderOverlay(
 
 @Composable
 fun CameraBottomBar(
+    cameraMode: CameraMode,
+    isRecordingVideo: Boolean,
     recentPhoto: Bitmap?,
     isCapturing: Boolean,
     accentColor: Color,
     onGalleryClick: () -> Unit,
     onShutterClick: () -> Unit,
+    onVideoCaptureClick: () -> Unit,
     onSwitchCameraClick: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -561,23 +644,29 @@ fun CameraBottomBar(
             }
         }
 
-        // Center Column: Shutter Button with press scale animation
+        // Center Column: Shutter Button
         Box(
             modifier = Modifier.weight(1f),
             contentAlignment = Alignment.Center
         ) {
+            val ringColor = if (cameraMode == CameraMode.VIDEO) Color.Red else accentColor
+
             Box(
                 modifier = Modifier
                     .size(76.dp)
                     .scale(shutterScale.value)
                     .clip(CircleShape)
-                    .border(4.dp, accentColor, CircleShape)
+                    .border(4.dp, ringColor, CircleShape)
                     .clickable(enabled = !isCapturing) {
                         scope.launch {
                             shutterScale.animateTo(0.85f, tween(100))
                             shutterScale.animateTo(1.0f, tween(100))
                         }
-                        onShutterClick()
+                        if (cameraMode == CameraMode.PHOTO) {
+                            onShutterClick()
+                        } else {
+                            onVideoCaptureClick()
+                        }
                     }
                     .padding(6.dp),
                 contentAlignment = Alignment.Center
@@ -588,7 +677,26 @@ fun CameraBottomBar(
                         strokeWidth = 3.dp,
                         modifier = Modifier.size(40.dp)
                     )
+                } else if (cameraMode == CameraMode.VIDEO) {
+                    if (isRecordingVideo) {
+                        // Stop square icon when recording
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Red)
+                        )
+                    } else {
+                        // Red recording shutter dot when ready
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(Color.Red)
+                        )
+                    }
                 } else {
+                    // White photo shutter dot
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -650,7 +758,7 @@ fun CameraPermissionRequestScreen(
         }
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "Camera Permission Required",
+            text = "Camera & Microphone Permission Required",
             color = Color(0xFFF4F0E8),
             fontFamily = IbmPlexSansCondensed,
             fontSize = 22.sp,
@@ -658,7 +766,7 @@ fun CameraPermissionRequestScreen(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = "LUMORA needs camera access to capture photos with live retro film filters and real-time GPU effects.",
+            text = "LUMORA needs camera and microphone access to capture photos and record video with live retro film filters.",
             color = Color(0xFFF4F0E8).copy(alpha = 0.7f),
             fontFamily = IbmPlexSansCondensed,
             fontSize = 14.sp,
@@ -673,7 +781,7 @@ fun CameraPermissionRequestScreen(
                 .padding(horizontal = 28.dp, vertical = 14.dp)
         ) {
             Text(
-                text = "Grant Camera Permission",
+                text = "Grant Permissions",
                 color = Color(0xFF101010),
                 fontFamily = IbmPlexSansCondensed,
                 fontSize = 16.sp,

@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.lumora.core.camera.CameraManager
+import com.example.lumora.core.camera.CameraMode
 import com.example.lumora.core.filter.DateStampRenderer
 import com.example.lumora.core.filter.FilterEngine
 import com.example.lumora.data.model.AspectRatioOption
@@ -33,6 +34,10 @@ import java.io.FileOutputStream
 import javax.inject.Inject
 
 data class CameraUiState(
+    val cameraMode: CameraMode = CameraMode.PHOTO,
+    val isRecordingVideo: Boolean = false,
+    val recordingDurationSeconds: Int = 0,
+    val recentVideoPath: String? = null,
     val activeFilter: FilterPreset = FilterCatalog.filters.first(),
     val filterIntensity: Float = 1.0f,
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
@@ -70,6 +75,7 @@ class CameraViewModel @Inject constructor(
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private var recordingTimerJob: Job? = null
 
     init {
         loadInitialData()
@@ -91,6 +97,11 @@ class CameraViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun setCameraMode(mode: CameraMode) {
+        if (_uiState.value.isRecordingVideo) return
+        _uiState.update { it.copy(cameraMode = mode) }
     }
 
     fun selectFilter(filter: FilterPreset) {
@@ -208,7 +219,6 @@ class CameraViewModel @Inject constructor(
 
     fun onExposureDrag(deltaY: Float, cameraManager: CameraManager) {
         val currentEV = _uiState.value.exposureEV
-        // Dragging UP (-deltaY) increases EV towards +2.0, dragging DOWN (+deltaY) decreases EV towards -2.0
         val newEV = (currentEV - deltaY * 0.015f).coerceIn(-2.0f, 2.0f)
 
         val range = _uiState.value.exposureRange
@@ -233,7 +243,7 @@ class CameraViewModel @Inject constructor(
     fun resetFocusInactivityTimer() {
         focusInactivityJob?.cancel()
         focusInactivityJob = viewModelScope.launch {
-            delay(3500L) // 3.5 seconds inactivity auto-fade out
+            delay(3500L)
             _uiState.update { it.copy(focusAlpha = 0.0f) }
         }
     }
@@ -259,6 +269,53 @@ class CameraViewModel @Inject constructor(
         }
     }
 
+    fun toggleVideoRecording(
+        cameraManager: CameraManager,
+        onVideoSaved: (File) -> Unit = {}
+    ) {
+        if (_uiState.value.isRecordingVideo) {
+            recordingTimerJob?.cancel()
+            cameraManager.stopRecording()
+            _uiState.update { it.copy(isRecordingVideo = false) }
+        } else {
+            val dir = File(context.cacheDir, "lumora_videos")
+            if (!dir.exists()) dir.mkdirs()
+            val videoFile = File(dir, "LUMORA_${System.currentTimeMillis()}.mp4")
+
+            _uiState.update { it.copy(isRecordingVideo = true, recordingDurationSeconds = 0) }
+
+            recordingTimerJob = viewModelScope.launch {
+                while (true) {
+                    delay(1000L)
+                    _uiState.update { it.copy(recordingDurationSeconds = it.recordingDurationSeconds + 1) }
+                }
+            }
+
+            cameraManager.startRecording(
+                outputFile = videoFile,
+                onVideoSaved = { savedFile ->
+                    recordingTimerJob?.cancel()
+                    _uiState.update { current ->
+                        current.copy(
+                            isRecordingVideo = false,
+                            recentVideoPath = savedFile.absolutePath
+                        )
+                    }
+                    onVideoSaved(savedFile)
+                },
+                onError = { exception ->
+                    recordingTimerJob?.cancel()
+                    _uiState.update {
+                        it.copy(
+                            isRecordingVideo = false,
+                            errorMessage = exception.message
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     private fun performCapture(
         cameraManager: CameraManager,
         onPhotoSaved: (File) -> Unit
@@ -270,13 +327,8 @@ class CameraViewModel @Inject constructor(
                 viewModelScope.launch {
                     try {
                         val state = _uiState.value
-                        // 1. Apply Active Filter Preset
                         val filtered = filterEngine.applyFilter(rawBitmap, state.activeFilter, state.filterIntensity)
-
-                        // 2. Apply Date Stamp if enabled
                         val finalBitmap = dateStampRenderer.applyDateStamp(filtered, state.dateStampConfig)
-
-                        // 3. Save captured photo to storage
                         val savedFile = saveBitmapToCache(finalBitmap)
 
                         _uiState.update { current ->

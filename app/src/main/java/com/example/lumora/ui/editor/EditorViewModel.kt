@@ -105,27 +105,39 @@ class EditorViewModel @Inject constructor(
      * Initializes the editor with an image path and optional existing project ID.
      */
     fun initImage(imagePath: String, projectId: String? = null) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isProcessingPreview = true) }
+        var initialDoc = EditDocument(
+            id = projectId ?: UUID.randomUUID().toString(),
+            originalImagePath = imagePath
+        )
+        historyStack.clear()
+        historyStack.add(initialDoc)
+        historyIndex = 0
 
+        _uiState.update {
+            it.copy(
+                document = initialDoc,
+                canUndo = false,
+                canRedo = false,
+                isProcessingPreview = true
+            )
+        }
+
+        viewModelScope.launch {
             val loadedFull = withContext(Dispatchers.IO) { loadBitmap(imagePath) }
             fullResolutionBitmap = loadedFull
-
-            var initialDoc = EditDocument(
-                id = projectId ?: UUID.randomUUID().toString(),
-                originalImagePath = imagePath
-            )
 
             if (projectId != null) {
                 val savedDoc = editProjectRepository.getProjectByIdSync(projectId)
                 if (savedDoc != null) {
                     initialDoc = savedDoc
+                    if (historyStack.isNotEmpty()) {
+                        historyStack[0] = initialDoc
+                    }
+                    _uiState.update { current ->
+                        current.copy(document = initialDoc)
+                    }
                 }
             }
-
-            historyStack.clear()
-            historyStack.add(initialDoc)
-            historyIndex = 0
 
             if (loadedFull != null) {
                 val scaledPreview = createScaledPreview(loadedFull, maxDimension = 1080)
@@ -133,21 +145,15 @@ class EditorViewModel @Inject constructor(
 
                 _uiState.update {
                     it.copy(
-                        document = initialDoc,
                         originalPreviewBitmap = scaledPreview,
-                        canUndo = false,
-                        canRedo = false,
                         isProcessingPreview = false
                     )
                 }
 
-                renderPreview(initialDoc)
+                renderPreview(_uiState.value.document)
             } else {
                 _uiState.update {
                     it.copy(
-                        document = initialDoc,
-                        canUndo = false,
-                        canRedo = false,
                         isProcessingPreview = false
                     )
                 }

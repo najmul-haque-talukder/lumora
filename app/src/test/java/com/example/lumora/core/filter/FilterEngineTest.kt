@@ -4,6 +4,7 @@ import com.example.lumora.data.model.AdjustmentParameters
 import com.example.lumora.data.model.DateStampConfig
 import com.example.lumora.data.model.DateStampFormat
 import com.example.lumora.data.model.FilterCatalog
+import com.example.lumora.data.model.FilterCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -37,8 +38,11 @@ class FilterEngineTest {
             fade = 0.3f,
             vignette = 0.4f,
             glow = 0.2f,
+            bloom = 0.65f,
+            halation = 0.50f,
             lightLeak = 0.35f,
-            chromaticAberration = 0.1f
+            chromaticAberration = 0.1f,
+            softFocus = 0.40f
         )
 
         val blended = filterEngine.calculateBlendedParameters(originalParams, 1.0f)
@@ -54,8 +58,11 @@ class FilterEngineTest {
         assertEquals(0.3f, blended.fade, 0.001f)
         assertEquals(0.4f, blended.vignette, 0.001f)
         assertEquals(0.2f, blended.glow, 0.001f)
+        assertEquals(0.65f, blended.bloom, 0.001f)
+        assertEquals(0.50f, blended.halation, 0.001f)
         assertEquals(0.35f, blended.lightLeak, 0.001f)
         assertEquals(0.1f, blended.chromaticAberration, 0.001f)
+        assertEquals(0.40f, blended.softFocus, 0.001f)
     }
 
     @Test
@@ -65,7 +72,9 @@ class FilterEngineTest {
             contrast = 0.5f,
             saturation = 0.8f,
             grain = 0.4f,
-            vignette = 0.3f
+            vignette = 0.3f,
+            bloom = 0.60f,
+            softFocus = 0.35f
         )
 
         val blended = filterEngine.calculateBlendedParameters(originalParams, 0.0f)
@@ -75,6 +84,8 @@ class FilterEngineTest {
         assertEquals(0.0f, blended.saturation, 0.001f)
         assertEquals(0.0f, blended.grain, 0.001f)
         assertEquals(0.0f, blended.vignette, 0.001f)
+        assertEquals(0.0f, blended.bloom, 0.001f)
+        assertEquals(0.0f, blended.softFocus, 0.001f)
     }
 
     @Test
@@ -84,7 +95,10 @@ class FilterEngineTest {
             contrast = -0.2f,
             saturation = 0.6f,
             grain = 0.8f,
-            vignette = 0.5f
+            vignette = 0.5f,
+            bloom = 0.60f,
+            halation = 0.40f,
+            softFocus = 0.50f
         )
 
         val blended = filterEngine.calculateBlendedParameters(originalParams, 0.5f)
@@ -94,19 +108,24 @@ class FilterEngineTest {
         assertEquals(0.3f, blended.saturation, 0.001f)
         assertEquals(0.4f, blended.grain, 0.001f)
         assertEquals(0.25f, blended.vignette, 0.001f)
+        assertEquals(0.30f, blended.bloom, 0.001f)
+        assertEquals(0.20f, blended.halation, 0.001f)
+        assertEquals(0.25f, blended.softFocus, 0.001f)
     }
 
     @Test
     fun calculateBlendedParameters_clampedIntensity_handlesOutOfBoundsValues() {
-        val originalParams = AdjustmentParameters(exposure = 0.5f, grain = 0.4f)
+        val originalParams = AdjustmentParameters(exposure = 0.5f, grain = 0.4f, softFocus = 0.3f)
 
         val negativeBlended = filterEngine.calculateBlendedParameters(originalParams, -0.5f)
         assertEquals(0.0f, negativeBlended.exposure, 0.001f)
         assertEquals(0.0f, negativeBlended.grain, 0.001f)
+        assertEquals(0.0f, negativeBlended.softFocus, 0.001f)
 
         val overflowBlended = filterEngine.calculateBlendedParameters(originalParams, 1.5f)
         assertEquals(0.5f, overflowBlended.exposure, 0.001f)
         assertEquals(0.4f, overflowBlended.grain, 0.001f)
+        assertEquals(0.3f, overflowBlended.softFocus, 0.001f)
     }
 
     @Test
@@ -126,11 +145,31 @@ class FilterEngineTest {
     }
 
     @Test
+    fun glowDreamyFilters_haveStrongBloomAndHalation() {
+        val glowFilters = FilterCatalog.getFiltersByCategory(FilterCategory.GLOW_DREAMY)
+        assertTrue("GLOW_DREAMY category must contain filters", glowFilters.isNotEmpty())
+
+        val angelGlow = glowFilters.find { it.name == "Angel Glow" }
+        assertNotNull(angelGlow)
+        assertEquals(0.65f, angelGlow?.parameters?.bloom ?: 0f, 0.001f)
+        assertEquals(0.50f, angelGlow?.parameters?.halation ?: 0f, 0.001f)
+        assertEquals(0.08f, angelGlow?.parameters?.blacks ?: 0f, 0.001f)
+
+        val goldenHourGlow = glowFilters.find { it.name == "Golden Hour Glow" }
+        assertNotNull(goldenHourGlow)
+        assertEquals(0.60f, goldenHourGlow?.parameters?.bloom ?: 0f, 0.001f)
+        assertEquals(0.45f, goldenHourGlow?.parameters?.lightLeak ?: 0f, 0.001f)
+    }
+
+    @Test
     fun agslShaderCode_containsRequiredUniformsAndFunctions() {
         val shaderCode = FilterEngine.AGSL_SHADER_CODE
         assertTrue(shaderCode.contains("uniform shader image;"))
         assertTrue(shaderCode.contains("uniform float2 resolution;"))
         assertTrue(shaderCode.contains("uniform float exposure;"))
+        assertTrue(shaderCode.contains("uniform float bloom;"))
+        assertTrue(shaderCode.contains("uniform float halation;"))
+        assertTrue(shaderCode.contains("uniform float softFocus;"))
         assertTrue(shaderCode.contains("uniform float intensity;"))
         assertTrue(shaderCode.contains("half4 main(float2 fragCoord)"))
     }

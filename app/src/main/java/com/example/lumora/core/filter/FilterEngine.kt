@@ -41,8 +41,11 @@ class FilterEngine @Inject constructor() {
             uniform float grain;
             uniform float vignette;
             uniform float glow;
+            uniform float bloom;
+            uniform float halation;
             uniform float lightLeak;
             uniform float chromaticAberration;
+            uniform float softFocus;
             uniform float intensity;
 
             float rand(float2 co) {
@@ -108,10 +111,32 @@ class FilterEngine @Inject constructor() {
                 c = max(c, half3(0.0));
                 c = c * (1.0 - (bLift + fLift)) + (bLift + fLift);
 
+                // Highlight Bloom & Atmospheric Glow
+                float effBloom = max(bloom, glow);
+                if (effBloom > 0.001) {
+                    float hlBloomWeight = smoothstep(0.35, 0.90, luma);
+                    half3 bloomColor = (c + half3(0.25, 0.20, 0.25)) * hlBloomWeight * effBloom * effIntensity * 0.75;
+                    c += bloomColor;
+                }
+
+                // Halation (Warm Orange-Red Highlight Bleed)
+                if (halation > 0.001) {
+                    float halWeight = smoothstep(0.40, 0.95, luma);
+                    half3 halColor = half3(1.0, 0.35, 0.12) * halWeight * halation * effIntensity * 0.60;
+                    c += halColor;
+                }
+
+                // Soft Focus Diffusion Haze
+                if (softFocus > 0.001) {
+                    float sfVal = softFocus * effIntensity;
+                    c = mix(c, c + half3(0.12, 0.10, 0.14), sfVal * 0.35);
+                    c = mix(c, half3(luma * 0.9 + 0.1), sfVal * 0.12);
+                }
+
                 // Light Leak
                 if (lightLeak > 0.001) {
-                    float leakDist = smoothstep(0.3, 1.0, uv.x + (1.0 - uv.y) * 0.3);
-                    half3 leakColor = half3(1.0, 0.45, 0.1) * lightLeak * effIntensity * leakDist * 0.6;
+                    float leakDist = smoothstep(0.2, 1.0, uv.x * 0.8 + (1.0 - uv.y) * 0.6);
+                    half3 leakColor = half3(1.0, 0.55, 0.25) * lightLeak * effIntensity * leakDist * 0.65;
                     c += leakColor;
                 }
 
@@ -161,6 +186,7 @@ class FilterEngine @Inject constructor() {
             halation = params.halation * clamped,
             lightLeak = params.lightLeak * clamped,
             chromaticAberration = params.chromaticAberration * clamped,
+            softFocus = params.softFocus * clamped,
             lutName = params.lutName
         )
     }
@@ -214,17 +240,89 @@ class FilterEngine @Inject constructor() {
             filteredCanvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), vignettePaint)
         }
 
+        // Apply Soft Focus Diffusion overlay
+        if (blendedParams.softFocus > 0.001f) {
+            val scale = max(1, max(width, height) / 120)
+            val sw = max(1, width / scale)
+            val sh = max(1, height / scale)
+            val softBitmap = Bitmap.createScaledBitmap(filteredBitmap, sw, sh, true)
+            val softPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
+                alpha = (blendedParams.softFocus * 140).toInt().coerceIn(0, 255)
+            }
+            filteredCanvas.drawBitmap(softBitmap, null, android.graphics.Rect(0, 0, width, height), softPaint)
+            softBitmap.recycle()
+        }
+
+        // Apply Highlight Bloom & Glow overlay
+        val effBloom = max(blendedParams.bloom, blendedParams.glow)
+        if (effBloom > 0.001f) {
+            val scale = max(1, max(width, height) / 120)
+            val bw = max(1, width / scale)
+            val bh = max(1, height / scale)
+            val bloomBitmap = Bitmap.createScaledBitmap(filteredBitmap, bw, bh, true)
+
+            val bloomCanvas = Canvas(bloomBitmap)
+            val hlThreshPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+                    1.6f, 0f, 0f, 0f, -65f,
+                    0f, 1.6f, 0f, 0f, -65f,
+                    0f, 0f, 1.6f, 0f, -65f,
+                    0f, 0f, 0f, 1f, 0f
+                )))
+            }
+            bloomCanvas.drawBitmap(bloomBitmap, 0f, 0f, hlThreshPaint)
+
+            val bloomOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+                alpha = (effBloom * 220).toInt().coerceIn(0, 255)
+            }
+            filteredCanvas.drawBitmap(bloomBitmap, null, android.graphics.Rect(0, 0, width, height), bloomOverlayPaint)
+            bloomBitmap.recycle()
+        }
+
+        // Apply Halation (Warm Red/Orange Highlight Bleed) overlay
+        if (blendedParams.halation > 0.001f) {
+            val scale = max(1, max(width, height) / 120)
+            val hw = max(1, width / scale)
+            val hh = max(1, height / scale)
+            val halationBitmap = Bitmap.createScaledBitmap(filteredBitmap, hw, hh, true)
+
+            val halCanvas = Canvas(halationBitmap)
+            val halColorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+                    2.2f, 0f, 0f, 0f, -40f,
+                    0.6f, 1.0f, 0f, 0f, -60f,
+                    0.1f, 0f, 0.4f, 0f, -80f,
+                    0f, 0f, 0f, 1f, 0f
+                )))
+            }
+            halCanvas.drawBitmap(halationBitmap, 0f, 0f, halColorPaint)
+
+            val halOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+                alpha = (blendedParams.halation * 210).toInt().coerceIn(0, 255)
+            }
+            filteredCanvas.drawBitmap(halationBitmap, null, android.graphics.Rect(0, 0, width, height), halOverlayPaint)
+            halationBitmap.recycle()
+        }
+
         // Apply Light Leak overlay
         if (blendedParams.lightLeak > 0.001f) {
             val leakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
-                    width * 0.6f, 0f, width.toFloat(), height.toFloat(),
-                    intArrayOf(Color.TRANSPARENT, Color.argb(180, 255, 140, 30), Color.argb(220, 255, 90, 20)),
-                    floatArrayOf(0f, 0.7f, 1f),
+                    width * 0.5f, 0f, width.toFloat(), height * 0.8f,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb(140, 255, 175, 90),
+                        Color.argb(210, 255, 110, 60),
+                        Color.argb(230, 255, 60, 120)
+                    ),
+                    floatArrayOf(0f, 0.45f, 0.8f, 1f),
                     Shader.TileMode.CLAMP
                 )
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-                alpha = (blendedParams.lightLeak * 200).toInt().coerceIn(0, 255)
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+                alpha = (blendedParams.lightLeak * 230).toInt().coerceIn(0, 255)
             }
             filteredCanvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), leakPaint)
         }
@@ -232,16 +330,6 @@ class FilterEngine @Inject constructor() {
         // Apply Film Grain noise overlay
         if (blendedParams.grain > 0.001f) {
             applyGrainOverlay(filteredCanvas, width, height, blendedParams.grain)
-        }
-
-        // Apply Glow/Bloom overlay if enabled
-        if (blendedParams.glow > 0.001f || blendedParams.bloom > 0.001f) {
-            val glowAlpha = ((blendedParams.glow + blendedParams.bloom) * 0.5f * 80).toInt().coerceIn(0, 255)
-            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-                alpha = glowAlpha
-            }
-            filteredCanvas.drawBitmap(filteredBitmap, 0f, 0f, glowPaint)
         }
 
         // Blend filtered result onto output bitmap using requested intensity alpha
@@ -361,8 +449,11 @@ class FilterEngine @Inject constructor() {
         shader.setFloatUniform("grain", params.grain)
         shader.setFloatUniform("vignette", params.vignette)
         shader.setFloatUniform("glow", params.glow)
+        shader.setFloatUniform("bloom", params.bloom)
+        shader.setFloatUniform("halation", params.halation)
         shader.setFloatUniform("lightLeak", params.lightLeak)
         shader.setFloatUniform("chromaticAberration", params.chromaticAberration)
+        shader.setFloatUniform("softFocus", params.softFocus)
         shader.setFloatUniform("intensity", intensity.coerceIn(0f, 1f))
 
         return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "image")

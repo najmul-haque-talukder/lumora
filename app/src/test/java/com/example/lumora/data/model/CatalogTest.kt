@@ -74,7 +74,7 @@ class CatalogTest {
         assertNotNull(recordStore)
         assertEquals("Record Store Warmth", recordStore?.name)
         assertEquals(0.35f, recordStore?.parameters?.bloom ?: 0f, 0.001f)
-        assertEquals(0.25f, recordStore?.parameters?.grain ?: 0f, 0.001f)
+        assertEquals(0.0f, recordStore?.parameters?.grain ?: 0f, 0.001f)
 
         val goldenCanopy = FilterCatalog.getFilterById(52)
         assertNotNull(goldenCanopy)

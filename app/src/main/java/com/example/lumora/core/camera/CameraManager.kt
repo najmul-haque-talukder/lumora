@@ -1,9 +1,14 @@
 package com.example.lumora.core.camera
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
 import android.util.Range
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
@@ -14,14 +19,26 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.example.lumora.data.model.AspectRatioOption
 import com.example.lumora.data.model.FlashMode
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -29,6 +46,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+enum class CameraMode {
+    PHOTO, VIDEO
+}
 
 @Singleton
 class CameraManager @Inject constructor(
@@ -39,6 +60,8 @@ class CameraManager @Inject constructor(
     private var camera: Camera? = null
     private var preview: Preview? = null
     private var imageCapture: ImageCapture? = null
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var activeRecording: Recording? = null
     private val executor: Executor = Executors.newSingleThreadExecutor()
 
     var currentLensFacing: Int = CameraSelector.LENS_FACING_BACK
@@ -50,54 +73,91 @@ class CameraManager @Inject constructor(
     var currentAspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3
         private set
 
+    var currentCameraMode: CameraMode = CameraMode.PHOTO
+        private set
+
     /**
      * Initializes CameraX provider asynchronously.
      */
-    suspend fun getCameraProvider(): ProcessCameraProvider = suspendCancellableCoroutine { continuation ->
-        val providerFuture = ProcessCameraProvider.getInstance(context)
-        providerFuture.addListener({
-            try {
-                val provider = providerFuture.get()
-                cameraProvider = provider
-                continuation.resume(provider)
-            } catch (e: Exception) {
-                continuation.resumeWithException(e)
-            }
-        }, ContextCompat.getMainExecutor(context))
+    suspend fun getCameraProvider(): ProcessCameraProvider {
+        cameraProvider?.let { return it }
+        return suspendCancellableCoroutine { continuation ->
+            val providerFuture = ProcessCameraProvider.getInstance(context)
+            providerFuture.addListener({
+                try {
+                    val provider = providerFuture.get()
+                    cameraProvider = provider
+                    if (continuation.isActive) {
+                        continuation.resume(provider)
+                    }
+                } catch (e: Exception) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+            }, ContextCompat.getMainExecutor(context))
+        }
     }
 
     /**
-     * Binds CameraX Preview and ImageCapture to the given LifecycleOwner and PreviewView.
+     * Binds CameraX Preview, ImageCapture, and VideoCapture to the given LifecycleOwner and PreviewView.
      */
     suspend fun bindCamera(
         previewView: PreviewView,
         lifecycleOwner: LifecycleOwner,
         lensFacing: Int = currentLensFacing,
         flashMode: FlashMode = currentFlashMode,
-        aspectRatio: AspectRatioOption = currentAspectRatio
-    ) {
-        currentLensFacing = lensFacing
+        aspectRatio: AspectRatioOption = currentAspectRatio,
+        cameraMode: CameraMode = currentCameraMode
+    ) = withContext(Dispatchers.Main) {
         currentFlashMode = flashMode
         currentAspectRatio = aspectRatio
+        currentCameraMode = cameraMode
 
         val provider = cameraProvider ?: getCameraProvider()
 
-        val cameraSelector = CameraSelector.Builder()
-            .requireLensFacing(lensFacing)
+        var requestedLensFacing = lensFacing
+        var cameraSelector = CameraSelector.Builder()
+            .requireLensFacing(requestedLensFacing)
             .build()
+
+        if (!provider.hasCamera(cameraSelector)) {
+            val fallbackLensFacing = if (requestedLensFacing == CameraSelector.LENS_FACING_BACK) {
+                CameraSelector.LENS_FACING_FRONT
+            } else {
+                CameraSelector.LENS_FACING_BACK
+            }
+
+            val fallbackSelector = CameraSelector.Builder()
+                .requireLensFacing(fallbackLensFacing)
+                .build()
+
+            if (provider.hasCamera(fallbackSelector)) {
+                cameraSelector = fallbackSelector
+                requestedLensFacing = fallbackLensFacing
+            } else {
+                val availableInfo = provider.availableCameraInfos.firstOrNull()
+                if (availableInfo != null) {
+                    cameraSelector = availableInfo.cameraSelector
+                }
+            }
+        }
+        currentLensFacing = requestedLensFacing
 
         val targetAspectRatio = when (aspectRatio) {
             AspectRatioOption.RATIO_16_9, AspectRatioOption.RATIO_FULL -> AspectRatio.RATIO_16_9
             else -> AspectRatio.RATIO_4_3
         }
 
+        // Preview setup
         preview = Preview.Builder()
             .setTargetAspectRatio(targetAspectRatio)
             .build()
-            .also {
-                it.surfaceProvider = previewView.surfaceProvider
+            .also { p ->
+                p.setSurfaceProvider(ContextCompat.getMainExecutor(context), previewView.surfaceProvider)
             }
 
+        // Image Capture setup
         val captureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
         val imageCaptureBuilder = ImageCapture.Builder()
             .setCaptureMode(captureMode)
@@ -108,16 +168,28 @@ class CameraManager @Inject constructor(
             FlashMode.AUTO -> imageCaptureBuilder.setFlashMode(ImageCapture.FLASH_MODE_AUTO)
             FlashMode.OFF, FlashMode.TORCH -> imageCaptureBuilder.setFlashMode(ImageCapture.FLASH_MODE_OFF)
         }
-
         imageCapture = imageCaptureBuilder.build()
+
+        // Video Capture setup
+        val recorder = Recorder.Builder()
+            .setQualitySelector(QualitySelector.from(Quality.HIGHEST, FallbackStrategy.higherQualityOrLowerThan(Quality.SD)))
+            .build()
+        videoCapture = VideoCapture.withOutput(recorder)
 
         try {
             provider.unbindAll()
+
+            val useCases = mutableListOf<UseCase>(preview!!)
+            if (cameraMode == CameraMode.PHOTO) {
+                useCases.add(imageCapture!!)
+            } else {
+                useCases.add(videoCapture!!)
+            }
+
             camera = provider.bindToLifecycle(
                 lifecycleOwner,
                 cameraSelector,
-                preview,
-                imageCapture
+                *useCases.toTypedArray()
             )
 
             // Enable torch if FlashMode is TORCH
@@ -125,7 +197,18 @@ class CameraManager @Inject constructor(
             camera?.cameraControl?.enableTorch(enableTorch)
 
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e("CameraManager", "Error binding camera use cases", e)
+            try {
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(
+                    lifecycleOwner,
+                    cameraSelector,
+                    preview,
+                    imageCapture
+                )
+            } catch (fallbackEx: Exception) {
+                Log.e("CameraManager", "Fallback binding failed", fallbackEx)
+            }
         }
     }
 
@@ -148,9 +231,6 @@ class CameraManager @Inject constructor(
         camera?.cameraControl?.setExposureCompensationIndex(index)
     }
 
-    /**
-     * Triggers tap-to-focus and metering action at specified preview coordinates.
-     */
     fun focusAndMetering(x: Float, y: Float, width: Int, height: Int, onComplete: (Boolean) -> Unit = {}) {
         val camControl = camera?.cameraControl ?: run {
             onComplete(false)
@@ -179,9 +259,6 @@ class CameraManager @Inject constructor(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    /**
-     * Takes a high-resolution photo asynchronously and returns the rotated Bitmap.
-     */
     fun takePhoto(
         onPhotoCaptured: (Bitmap) -> Unit,
         onError: (Exception) -> Unit
@@ -210,6 +287,96 @@ class CameraManager @Inject constructor(
                 }
             }
         )
+    }
+
+    /**
+     * Starts video recording using CameraX VideoCapture and Recorder.
+     */
+    fun startRecording(
+        outputFile: File,
+        onVideoSaved: (File) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        val vCapture = videoCapture ?: run {
+            onError(IllegalStateException("VideoCapture is not initialized"))
+            return
+        }
+
+        val fileOutputOptions = FileOutputOptions.Builder(outputFile).build()
+        val pendingRecording = vCapture.output.prepareRecording(context, fileOutputOptions)
+
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            try {
+                pendingRecording.withAudioEnabled()
+            } catch (e: SecurityException) {
+                Log.w("CameraManager", "Record audio permission check security exception", e)
+            }
+        }
+
+        activeRecording = pendingRecording.start(ContextCompat.getMainExecutor(context)) { event ->
+            when (event) {
+                is VideoRecordEvent.Finalize -> {
+                    if (!event.hasError()) {
+                        saveVideoToMediaStore(outputFile)
+                        onVideoSaved(outputFile)
+                    } else {
+                        activeRecording?.close()
+                        activeRecording = null
+                        if (outputFile.exists() && outputFile.length() > 0) {
+                            saveVideoToMediaStore(outputFile)
+                            onVideoSaved(outputFile)
+                        } else {
+                            val cause = event.cause
+                            onError(cause as? Exception ?: RuntimeException("Video recording finalized with error code: ${event.error}"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Stops active video recording session.
+     */
+    fun stopRecording() {
+        activeRecording?.stop()
+        activeRecording = null
+    }
+
+    fun isRecording(): Boolean = activeRecording != null
+
+    private fun saveVideoToMediaStore(videoFile: File) {
+        try {
+            val resolver = context.contentResolver
+            val filename = "LUMORA_${System.currentTimeMillis()}.mp4"
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.DATE_ADDED, System.currentTimeMillis() / 1000)
+                put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/LUMORA")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+            }
+
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
+            if (uri != null) {
+                resolver.openOutputStream(uri)?.use { outputStream ->
+                    videoFile.inputStream().use { inputStream ->
+                        inputStream.copyTo(outputStream)
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentValues.clear()
+                    contentValues.put(MediaStore.Video.Media.IS_PENDING, 0)
+                    resolver.update(uri, contentValues, null, null)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("CameraManager", "Failed to export video to MediaStore Movies/LUMORA", e)
+        }
     }
 
     private fun imageProxyToBitmap(image: ImageProxy): Bitmap {
