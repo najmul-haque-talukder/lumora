@@ -24,5 +24,6 @@ data class AdjustmentParameters(
     val lightLeak: Float = 0f,           // 0.0 to 1.0
     val chromaticAberration: Float = 0f, // 0.0 to 1.0
     val softFocus: Float = 0f,           // 0.0 to 1.0
+    val anamorphicFlare: Float = 0f,     // 0.0 to 1.0 (horizontal blue/amber streak flare)
     val lutName: String? = null
 )

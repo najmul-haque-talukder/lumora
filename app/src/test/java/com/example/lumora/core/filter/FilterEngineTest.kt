@@ -42,7 +42,8 @@ class FilterEngineTest {
             halation = 0.50f,
             lightLeak = 0.35f,
             chromaticAberration = 0.1f,
-            softFocus = 0.40f
+            softFocus = 0.40f,
+            anamorphicFlare = 0.50f
         )
 
         val blended = filterEngine.calculateBlendedParameters(originalParams, 1.0f)
@@ -63,6 +64,7 @@ class FilterEngineTest {
         assertEquals(0.35f, blended.lightLeak, 0.001f)
         assertEquals(0.1f, blended.chromaticAberration, 0.001f)
         assertEquals(0.40f, blended.softFocus, 0.001f)
+        assertEquals(0.50f, blended.anamorphicFlare, 0.001f)
     }
 
     @Test
@@ -170,8 +172,48 @@ class FilterEngineTest {
         assertTrue(shaderCode.contains("uniform float bloom;"))
         assertTrue(shaderCode.contains("uniform float halation;"))
         assertTrue(shaderCode.contains("uniform float softFocus;"))
+        assertTrue(shaderCode.contains("uniform float anamorphicFlare;"))
         assertTrue(shaderCode.contains("uniform float intensity;"))
         assertTrue(shaderCode.contains("half4 main(float2 fragCoord)"))
+    }
+
+    @Test
+    fun createColorMatrix_alphaChannelGuaranteedOne_index18IsAlwaysOne() {
+        val params = AdjustmentParameters(
+            exposure = 0.5f,
+            contrast = 0.4f,
+            saturation = 0.3f,
+            temperature = 0.2f
+        )
+
+        val array = filterEngine.createColorMatrixArray(params)
+
+        // Indices 15..19 represent the 4th row (Alpha channel transformation)
+        assertEquals(0.0f, array[15], 0.001f)
+        assertEquals(0.0f, array[16], 0.001f)
+        assertEquals(0.0f, array[17], 0.001f)
+        assertEquals(1.0f, array[18], 0.001f) // Alpha multiplier must be 1.0f!
+        assertEquals(0.0f, array[19], 0.001f)
+    }
+
+    @Test
+    fun createColorMatrix_nanAndInfinityParameters_handledSafelyWithoutCorruptingMatrix() {
+        val nanParams = AdjustmentParameters(
+            exposure = Float.NaN,
+            brightness = Float.POSITIVE_INFINITY,
+            contrast = Float.NEGATIVE_INFINITY,
+            saturation = Float.NaN,
+            temperature = Float.NaN
+        )
+
+        val array = filterEngine.createColorMatrixArray(nanParams)
+
+        for (i in array.indices) {
+            assertTrue("Matrix element $i should not be NaN", !array[i].isNaN())
+            assertTrue("Matrix element $i should not be Infinite", !array[i].isInfinite())
+        }
+
+        assertEquals(1.0f, array[18], 0.001f)
     }
 
     @Test

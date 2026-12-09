@@ -9,16 +9,16 @@ import org.junit.Test
 class CatalogTest {
 
     @Test
-    fun filterCatalog_hasExactly59UniqueFilters() {
+    fun filterCatalog_hasExactly65UniqueFilters() {
         val filters = FilterCatalog.filters
-        assertEquals("Filter catalog must contain exactly 59 signature filters", 59, filters.size)
+        assertEquals("Filter catalog must contain exactly 65 signature filters", 65, filters.size)
 
         val ids = filters.map { it.id }
-        assertEquals("Filter IDs must be unique", 59, ids.toSet().size)
-        assertTrue("Filter IDs must range from 1 to 59", ids.all { it in 1..59 })
+        assertEquals("Filter IDs must be unique", 65, ids.toSet().size)
+        assertTrue("Filter IDs must range from 1 to 65", ids.all { it in 1..65 })
 
         val names = filters.map { it.name }
-        assertEquals("Filter names must be unique", 59, names.toSet().size)
+        assertEquals("Filter names must be unique", 65, names.toSet().size)
         assertTrue("Filter names must not be empty", names.all { it.isNotBlank() })
     }
 
@@ -37,14 +37,14 @@ class CatalogTest {
 
     @Test
     fun filterCatalog_getFilterByIdAndCategory() {
-        for (i in 1..59) {
+        for (i in 1..65) {
             val filter = FilterCatalog.getFilterById(i)
             assertNotNull("Filter with ID $i should exist", filter)
             assertEquals(i, filter?.id)
         }
 
         assertNull("Filter with ID 0 should not exist", FilterCatalog.getFilterById(0))
-        assertNull("Filter with ID 60 should not exist", FilterCatalog.getFilterById(60))
+        assertNull("Filter with ID 66 should not exist", FilterCatalog.getFilterById(66))
 
         val retroFilters = FilterCatalog.getFiltersByCategory(FilterCategory.RETRO_NOSTALGIA)
         assertTrue("RETRO_NOSTALGIA should have filters", retroFilters.isNotEmpty())
@@ -62,7 +62,13 @@ class CatalogTest {
             "Sunflower Amber Motion",
             "Golden Diner Window",
             "Filmic Retro Poster",
-            "Sunbeam Ray"
+            "Sunbeam Ray",
+            "Dune Spice",
+            "Blade Runner 2049",
+            "Matrix Code",
+            "Oppenheimer 70mm",
+            "Interstellar Gold",
+            "La La Land Vintage"
         )
 
         newFilterNames.forEach { name ->

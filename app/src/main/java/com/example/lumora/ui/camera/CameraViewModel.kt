@@ -9,8 +9,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.lumora.core.camera.CameraManager
 import com.example.lumora.core.camera.CameraMode
+import com.example.lumora.core.export.ImageExporter
 import com.example.lumora.core.filter.DateStampRenderer
 import com.example.lumora.core.filter.FilterEngine
+import com.example.lumora.data.model.AdjustmentParameters
 import com.example.lumora.data.model.AspectRatioOption
 import com.example.lumora.data.model.DateStampConfig
 import com.example.lumora.data.model.FilterCatalog
@@ -18,11 +20,14 @@ import com.example.lumora.data.model.FilterPreset
 import com.example.lumora.data.model.FlashMode
 import com.example.lumora.data.model.GridOverlayType
 import com.example.lumora.data.model.TimerOption
+import com.example.lumora.data.model.VideoFrameRate
 import com.example.lumora.data.repository.FilterRepository
 import com.example.lumora.data.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,12 +45,14 @@ data class CameraUiState(
     val recentVideoPath: String? = null,
     val activeFilter: FilterPreset = FilterCatalog.filters.first(),
     val filterIntensity: Float = 1.0f,
+    val glowIntensity: Float = 0.0f,
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
     val flashMode: FlashMode = FlashMode.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
     val timerCountdown: Int? = null,
     val gridOverlayType: GridOverlayType = GridOverlayType.NONE,
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
+    val videoFrameRate: VideoFrameRate = VideoFrameRate.FPS_24,
     val dateStampConfig: DateStampConfig = DateStampConfig(),
     val exposureIndex: Int = 0,
     val exposureEV: Float = 0.0f,
@@ -57,6 +64,13 @@ data class CameraUiState(
     val recentCapturedPhoto: Bitmap? = null,
     val recentPhotoPath: String? = null,
     val availableFilters: List<FilterPreset> = FilterCatalog.filters,
+    val favoriteFilterIds: Set<Int> = setOf(23, 17, 1),
+    val zoomRatio: Float = 1.0f,
+    val minZoomRatio: Float = 0.5f,
+    val maxZoomRatio: Float = 5.0f,
+    val isZooming: Boolean = false,
+    val isAudioMuted: Boolean = false,
+    val isStabilized: Boolean = true,
     val isFilterIntensitySliderVisible: Boolean = false,
     val showExposureSlider: Boolean = false,
     val errorMessage: String? = null
@@ -68,7 +82,8 @@ class CameraViewModel @Inject constructor(
     private val filterRepository: FilterRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val filterEngine: FilterEngine,
-    private val dateStampRenderer: DateStampRenderer
+    private val dateStampRenderer: DateStampRenderer,
+    private val imageExporter: ImageExporter
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CameraUiState())
@@ -76,6 +91,7 @@ class CameraViewModel @Inject constructor(
 
     private var timerJob: Job? = null
     private var recordingTimerJob: Job? = null
+    private var zoomIndicatorJob: Job? = null
 
     init {
         loadInitialData()
@@ -92,7 +108,8 @@ class CameraViewModel @Inject constructor(
                         aspectRatio = prefs.aspectRatio,
                         timerOption = prefs.timer,
                         gridOverlayType = prefs.gridOverlayType,
-                        filterIntensity = prefs.defaultFilterIntensity
+                        filterIntensity = prefs.defaultFilterIntensity,
+                        favoriteFilterIds = prefs.favoriteFilterIds
                     )
                 }
             }
@@ -114,9 +131,45 @@ class CameraViewModel @Inject constructor(
         }
     }
 
+    fun toggleFavoriteFilter(filterId: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.toggleFavoriteFilter(filterId)
+        }
+    }
+
+    fun setZoomRatio(ratio: Float, cameraManager: CameraManager) {
+        val applied = cameraManager.setZoomRatio(ratio)
+        _uiState.update { it.copy(zoomRatio = applied, isZooming = true) }
+        resetZoomIndicatorTimer()
+    }
+
+    fun onPinchZoom(zoomFactor: Float, cameraManager: CameraManager) {
+        val newRatio = _uiState.value.zoomRatio * zoomFactor
+        val applied = cameraManager.setZoomRatio(newRatio)
+        _uiState.update { it.copy(zoomRatio = applied, isZooming = true) }
+        resetZoomIndicatorTimer()
+    }
+
+    private fun resetZoomIndicatorTimer() {
+        zoomIndicatorJob?.cancel()
+        zoomIndicatorJob = viewModelScope.launch {
+            delay(2000L)
+            _uiState.update { it.copy(isZooming = false) }
+        }
+    }
+
+    fun toggleAudioMute() {
+        _uiState.update { it.copy(isAudioMuted = !it.isAudioMuted) }
+    }
+
     fun setFilterIntensity(intensity: Float) {
         val clamped = intensity.coerceIn(0f, 1f)
         _uiState.update { it.copy(filterIntensity = clamped) }
+    }
+
+    fun setGlowIntensity(intensity: Float) {
+        val clamped = intensity.coerceIn(0f, 1f)
+        _uiState.update { it.copy(glowIntensity = clamped) }
     }
 
     fun toggleFilterIntensitySlider() {
@@ -176,12 +229,25 @@ class CameraViewModel @Inject constructor(
         _uiState.update { current ->
             val nextRatio = when (current.aspectRatio) {
                 AspectRatioOption.RATIO_4_3 -> AspectRatioOption.RATIO_16_9
-                AspectRatioOption.RATIO_16_9 -> AspectRatioOption.RATIO_1_1
+                AspectRatioOption.RATIO_16_9 -> AspectRatioOption.RATIO_2_39_1
+                AspectRatioOption.RATIO_2_39_1 -> AspectRatioOption.RATIO_1_1
                 AspectRatioOption.RATIO_1_1 -> AspectRatioOption.RATIO_FULL
                 AspectRatioOption.RATIO_FULL -> AspectRatioOption.RATIO_4_3
             }
             viewModelScope.launch { userPreferencesRepository.setAspectRatio(nextRatio) }
             current.copy(aspectRatio = nextRatio)
+        }
+    }
+
+    fun cycleVideoFrameRate(cameraManager: CameraManager? = null) {
+        _uiState.update { current ->
+            val nextFps = when (current.videoFrameRate) {
+                VideoFrameRate.FPS_24 -> VideoFrameRate.FPS_30
+                VideoFrameRate.FPS_30 -> VideoFrameRate.FPS_60
+                VideoFrameRate.FPS_60 -> VideoFrameRate.FPS_24
+            }
+            cameraManager?.setVideoFrameRate(nextFps)
+            current.copy(videoFrameRate = nextFps)
         }
     }
 
@@ -293,6 +359,10 @@ class CameraViewModel @Inject constructor(
 
             cameraManager.startRecording(
                 outputFile = videoFile,
+                filterPreset = _uiState.value.activeFilter,
+                filterIntensity = _uiState.value.filterIntensity,
+                glowIntensity = _uiState.value.glowIntensity,
+                isAudioMuted = _uiState.value.isAudioMuted,
                 onVideoSaved = { savedFile ->
                     recordingTimerJob?.cancel()
                     _uiState.update { current ->
@@ -326,16 +396,35 @@ class CameraViewModel @Inject constructor(
             onPhotoCaptured = { rawBitmap ->
                 viewModelScope.launch {
                     try {
+                        // Instantaneous shutter feedback: reset isCapturing so shutter flash completes immediately
+                        _uiState.update { it.copy(isCapturing = false) }
+
                         val state = _uiState.value
-                        val filtered = filterEngine.applyFilter(rawBitmap, state.activeFilter, state.filterIntensity)
-                        val finalBitmap = dateStampRenderer.applyDateStamp(filtered, state.dateStampConfig)
-                        val savedFile = saveBitmapToCache(finalBitmap)
+                        val (finalBitmap, displayPath, savedFile) = withContext(Dispatchers.IO) {
+                            val filtered = filterEngine.applyFilter(rawBitmap, state.activeFilter, state.filterIntensity)
+                            val adjusted = if (state.glowIntensity > 0f) {
+                                filterEngine.applyAdjustments(filtered, AdjustmentParameters(glow = state.glowIntensity), 1.0f)
+                            } else {
+                                filtered
+                            }
+
+                            val finalBmp = if (state.dateStampConfig.enabled) {
+                                dateStampRenderer.applyDateStamp(adjusted, state.dateStampConfig)
+                            } else {
+                                adjusted
+                            }
+
+                            // Save high-res captured image DIRECTLY to device MediaStore gallery (Pictures/LUMORA)
+                            val savedUri = imageExporter.saveImageToGallery(finalBmp)
+                            val cacheFile = saveBitmapToCache(finalBmp)
+                            val path = savedUri?.toString() ?: cacheFile.absolutePath
+                            Triple(finalBmp, path, cacheFile)
+                        }
 
                         _uiState.update { current ->
                             current.copy(
-                                isCapturing = false,
                                 recentCapturedPhoto = finalBitmap,
-                                recentPhotoPath = savedFile.absolutePath
+                                recentPhotoPath = displayPath
                             )
                         }
 

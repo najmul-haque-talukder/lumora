@@ -9,12 +9,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,10 +45,13 @@ import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
 import androidx.compose.material.icons.outlined.Grid3x3
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Timer10
 import androidx.compose.material.icons.outlined.Timer3
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -89,6 +98,7 @@ import com.example.lumora.data.model.AspectRatioOption
 import com.example.lumora.data.model.FlashMode
 import com.example.lumora.data.model.GridOverlayType
 import com.example.lumora.data.model.TimerOption
+import com.example.lumora.data.model.VideoFrameRate
 import com.example.lumora.ui.theme.IbmPlexSansCondensed
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -195,6 +205,7 @@ fun CameraContent(
     val containerAspectRatio = when (uiState.aspectRatio) {
         AspectRatioOption.RATIO_4_3 -> 3f / 4f
         AspectRatioOption.RATIO_16_9 -> 9f / 16f
+        AspectRatioOption.RATIO_2_39_1 -> 1f / 2.39f
         AspectRatioOption.RATIO_1_1 -> 1f
         AspectRatioOption.RATIO_FULL -> 0f
     }
@@ -213,7 +224,10 @@ fun CameraContent(
                 timerOption = uiState.timerOption,
                 gridType = uiState.gridOverlayType,
                 aspectRatio = uiState.aspectRatio,
+                videoFrameRate = uiState.videoFrameRate,
                 showExposureSlider = uiState.showExposureSlider,
+                cameraMode = uiState.cameraMode,
+                isAudioMuted = uiState.isAudioMuted,
                 accentColor = accentGold,
                 onFlashClick = {
                     viewModel.cycleFlashMode()
@@ -222,7 +236,9 @@ fun CameraContent(
                 onTimerClick = { viewModel.cycleTimer() },
                 onGridClick = { viewModel.cycleGridOverlay() },
                 onAspectRatioClick = { viewModel.cycleAspectRatio() },
+                onFrameRateClick = { viewModel.cycleVideoFrameRate(cameraManager) },
                 onExposureClick = { viewModel.toggleExposureSlider() },
+                onMuteClick = { viewModel.toggleAudioMute() },
                 onSettingsClick = onNavigateToSettings
             )
 
@@ -246,6 +262,13 @@ fun CameraContent(
                         .onGloballyPositioned { layoutCoordinates ->
                             previewSize = layoutCoordinates.size
                         }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, _, zoom, _ ->
+                                if (zoom != 1f) {
+                                    viewModel.onPinchZoom(zoom, cameraManager)
+                                }
+                            }
+                        }
                         .pointerInput(previewSize) {
                             detectTapGestures { offset ->
                                 if (previewSize.width > 0 && previewSize.height > 0) {
@@ -262,7 +285,25 @@ fun CameraContent(
                             )
                         }
                 ) {
-                    // Live CameraX Preview Surface with Realtime Filter Shader / Effect
+                    val blendedParams = remember(uiState.activeFilter, uiState.filterIntensity, uiState.glowIntensity) {
+                        val blended = filterEngine.calculateBlendedParameters(
+                            uiState.activeFilter.parameters,
+                            uiState.filterIntensity
+                        )
+                        if (uiState.glowIntensity > 0f) {
+                            blended.copy(glow = maxOf(blended.glow, uiState.glowIntensity))
+                        } else {
+                            blended
+                        }
+                    }
+
+                    val composeColorFilter = remember(blendedParams) {
+                        val androidCm = filterEngine.createColorMatrix(blendedParams)
+                        val composeCm = androidx.compose.ui.graphics.ColorMatrix(androidCm.array)
+                        ColorMatrixColorFilter(composeCm)
+                    }
+
+                    // Live CameraX Preview Surface - clean TextureView display with live Compose color matrix grading
                     AndroidView(
                         factory = { ctx ->
                             PreviewView(ctx).apply {
@@ -274,28 +315,78 @@ fun CameraContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && previewSize.width > 0) {
-                                    val agslEffect = filterEngine.createAgslRenderEffect(
-                                        params = uiState.activeFilter.parameters,
-                                        intensity = uiState.filterIntensity,
-                                        width = previewSize.width.toFloat(),
-                                        height = previewSize.height.toFloat()
-                                    )
-                                    renderEffect = agslEffect.asComposeRenderEffect()
-                                } else {
-                                    val blended = filterEngine.calculateBlendedParameters(
-                                        uiState.activeFilter.parameters,
-                                        uiState.filterIntensity
-                                    )
-                                    val androidCm = filterEngine.createColorMatrix(blended)
-                                    val composeCm = androidx.compose.ui.graphics.ColorMatrix(androidCm.array)
-                                    colorFilter = ColorMatrixColorFilter(composeCm)
-                                }
+                                colorFilter = composeColorFilter
                             }
                     )
 
+                    // Live Vignette Overlay
+                    if (blendedParams.vignette > 0.001f) {
+                        val vigAlpha = (blendedParams.vignette * 0.7f).coerceIn(0f, 0.9f)
+                        val vigRadius = maxOf(maxOf(previewSize.width, previewSize.height) * 0.75f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = vigAlpha)),
+                                        radius = vigRadius
+                                    )
+                                )
+                        )
+                    }
+
+                    // Live Light Leak Overlay
+                    if (blendedParams.lightLeak > 0.001f) {
+                        val leakAlpha = (blendedParams.lightLeak * 0.6f).coerceIn(0f, 0.85f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0xFFFFAF5A).copy(alpha = leakAlpha * 0.5f),
+                                            Color(0xFFFF6E3C).copy(alpha = leakAlpha * 0.7f),
+                                            Color(0xFFFF3C78).copy(alpha = leakAlpha * 0.8f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+
                     // Grid Overlay Layer
                     GridOverlay(gridType = uiState.gridOverlayType)
+
+                    // 24 FPS • 2.39:1 • STABILIZED Badge in Video Mode
+                    if (uiState.cameraMode == CameraMode.VIDEO) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.Black.copy(alpha = 0.75f))
+                                .clickable { viewModel.cycleVideoFrameRate(cameraManager) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Videocam,
+                                    contentDescription = null,
+                                    tint = Color.Red,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                val ratioText = if (uiState.aspectRatio == AspectRatioOption.RATIO_2_39_1) "2.39:1" else uiState.aspectRatio.label
+                                Text(
+                                    text = "${uiState.videoFrameRate.label} • $ratioText • STABILIZED",
+                                    color = Color.White,
+                                    fontFamily = IbmPlexSansCondensed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
 
                     // Focus Target Indicator with Interactive Exposure Slider
                     FocusIndicator(
@@ -322,19 +413,48 @@ fun CameraContent(
                         }
                     }
 
-                    // Active Video Recording Timer Indicator
+                    // Live Zoom Indicator Overlay
+                    if (uiState.isZooming) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black.copy(alpha = 0.75f))
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%.1fx", uiState.zoomRatio),
+                                color = accentGold,
+                                fontFamily = IbmPlexSansCondensed,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Active Video Recording Timer Indicator with Pulsing Dot & Audio Levels
                     if (uiState.isRecordingVideo) {
                         val mins = uiState.recordingDurationSeconds / 60
                         val secs = uiState.recordingDurationSeconds % 60
                         val timerStr = String.format(Locale.US, "%02d:%02d", mins, secs)
+
+                        val infiniteTransition = rememberInfiniteTransition()
+                        val pulseAlpha by infiniteTransition.animateFloat(
+                            initialValue = 0.2f,
+                            targetValue = 1.0f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(600),
+                                repeatMode = RepeatMode.Reverse
+                            )
+                        )
 
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 16.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Color.Black.copy(alpha = 0.7f))
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .background(Color.Black.copy(alpha = 0.8f))
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
@@ -342,6 +462,7 @@ fun CameraContent(
                                         .size(10.dp)
                                         .clip(CircleShape)
                                         .background(Color.Red)
+                                        .alpha(pulseAlpha)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
@@ -351,6 +472,32 @@ fun CameraContent(
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
+
+                                if (!uiState.isAudioMuted) {
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    // Animated Audio Level VU Meter Bars
+                                    val bar1Height by infiniteTransition.animateFloat(
+                                        initialValue = 4f, targetValue = 14f,
+                                        animationSpec = infiniteRepeatable(tween(250), RepeatMode.Reverse)
+                                    )
+                                    val bar2Height by infiniteTransition.animateFloat(
+                                        initialValue = 14f, targetValue = 6f,
+                                        animationSpec = infiniteRepeatable(tween(350), RepeatMode.Reverse)
+                                    )
+                                    val bar3Height by infiniteTransition.animateFloat(
+                                        initialValue = 8f, targetValue = 16f,
+                                        animationSpec = infiniteRepeatable(tween(200), RepeatMode.Reverse)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.Bottom,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.height(16.dp)
+                                    ) {
+                                        Box(modifier = Modifier.width(3.dp).height(bar1Height.dp).background(accentGold))
+                                        Box(modifier = Modifier.width(3.dp).height(bar2Height.dp).background(accentGold))
+                                        Box(modifier = Modifier.width(3.dp).height(bar3Height.dp).background(accentGold))
+                                    }
+                                }
                             }
                         }
                     }
@@ -389,11 +536,47 @@ fun CameraContent(
                 filters = uiState.availableFilters,
                 activeFilter = uiState.activeFilter,
                 intensity = uiState.filterIntensity,
+                glowIntensity = uiState.glowIntensity,
                 isIntensitySliderVisible = uiState.isFilterIntensitySliderVisible,
+                favoriteFilterIds = uiState.favoriteFilterIds,
                 onFilterSelected = { viewModel.selectFilter(it) },
+                onToggleFavorite = { viewModel.toggleFavoriteFilter(it) },
                 onIntensityChanged = { viewModel.setFilterIntensity(it) },
+                onGlowChanged = { viewModel.setGlowIntensity(it) },
                 accentColor = accentGold
             )
+
+            // Zoom Level Pills (0.5x | 1.0x | 2.0x | 3.0x | 5.0x)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF101010))
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val zoomLevels = listOf(0.5f, 1.0f, 2.0f, 3.0f, 5.0f)
+                zoomLevels.forEach { zoom ->
+                    val isSelected = Math.abs(uiState.zoomRatio - zoom) < 0.15f
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) accentGold else Color.White.copy(alpha = 0.1f))
+                            .border(1.dp, if (isSelected) accentGold else Color.White.copy(alpha = 0.2f), CircleShape)
+                            .clickable { viewModel.setZoomRatio(zoom, cameraManager) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${zoom}x",
+                            color = if (isSelected) Color.Black else Color.White.copy(alpha = 0.85f),
+                            fontFamily = IbmPlexSansCondensed,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
 
             // Mode Toggle Switch [ PHOTO | VIDEO ]
             Row(
@@ -446,9 +629,7 @@ fun CameraContent(
                 accentColor = accentGold,
                 onGalleryClick = onNavigateToGallery,
                 onShutterClick = {
-                    viewModel.triggerPhotoCapture(cameraManager) { savedFile ->
-                        onPhotoCapturedNav(savedFile.absolutePath)
-                    }
+                    viewModel.triggerPhotoCapture(cameraManager)
                 },
                 onVideoCaptureClick = {
                     viewModel.toggleVideoRecording(cameraManager)
@@ -465,13 +646,18 @@ fun CameraTopBar(
     timerOption: TimerOption,
     gridType: GridOverlayType,
     aspectRatio: AspectRatioOption,
+    videoFrameRate: VideoFrameRate,
     showExposureSlider: Boolean,
+    cameraMode: CameraMode,
+    isAudioMuted: Boolean,
     accentColor: Color,
     onFlashClick: () -> Unit,
     onTimerClick: () -> Unit,
     onGridClick: () -> Unit,
     onAspectRatioClick: () -> Unit,
+    onFrameRateClick: () -> Unit,
     onExposureClick: () -> Unit,
+    onMuteClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     Row(
@@ -517,15 +703,42 @@ fun CameraTopBar(
             )
         }
 
+        if (cameraMode == CameraMode.VIDEO) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accentColor.copy(alpha = 0.2f))
+                    .border(1.dp, accentColor, RoundedCornerShape(8.dp))
+                    .clickable { onFrameRateClick() }
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = videoFrameRate.label,
+                    color = accentColor,
+                    fontFamily = IbmPlexSansCondensed,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            IconButton(onClick = onMuteClick, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = if (isAudioMuted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+                    contentDescription = "Audio Mute",
+                    tint = if (isAudioMuted) Color.Red else accentColor
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color.White.copy(alpha = 0.15f))
                 .clickable { onAspectRatioClick() }
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp, vertical = 5.dp)
         ) {
             Text(
-                text = aspectRatio.label,
+                text = if (aspectRatio == AspectRatioOption.RATIO_2_39_1) "2.39:1" else aspectRatio.label,
                 color = accentColor,
                 fontFamily = IbmPlexSansCondensed,
                 fontSize = 12.sp,

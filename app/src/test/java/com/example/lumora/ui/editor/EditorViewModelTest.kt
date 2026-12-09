@@ -8,15 +8,23 @@ import com.example.lumora.core.filmframe.FilmBorderRenderer
 import com.example.lumora.core.filter.DateStampRenderer
 import com.example.lumora.core.filter.FilterEngine
 import com.example.lumora.data.local.db.CustomPresetEntity
+import com.example.lumora.data.local.preferences.UserPreferences
 import com.example.lumora.data.model.AdjustmentParameters
+import com.example.lumora.data.model.AspectRatioOption
 import com.example.lumora.data.model.EditDocument
+import com.example.lumora.data.model.ExportQuality
 import com.example.lumora.data.model.FilmBorderCatalog
 import com.example.lumora.data.model.FilterCategory
 import com.example.lumora.data.model.FilterCatalog
+import com.example.lumora.data.model.FlashMode
+import com.example.lumora.data.model.GridOverlayType
+import com.example.lumora.data.model.ThemePreference
+import com.example.lumora.data.model.TimerOption
 import com.example.lumora.data.repository.BorderRepository
 import com.example.lumora.data.repository.CustomPresetRepository
 import com.example.lumora.data.repository.EditProjectRepository
 import com.example.lumora.data.repository.FilterRepository
+import com.example.lumora.data.repository.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +53,7 @@ class EditorViewModelTest {
     private lateinit var fakeBorderRepo: FakeBorderRepository
     private lateinit var fakeCustomPresetRepo: FakeCustomPresetRepository
     private lateinit var fakeEditProjectRepo: FakeEditProjectRepository
+    private lateinit var fakeUserPreferencesRepo: FakeUserPreferencesRepository
     private lateinit var filterEngine: FilterEngine
     private lateinit var filmBorderRenderer: FilmBorderRenderer
     private lateinit var dateStampRenderer: DateStampRenderer
@@ -69,6 +78,7 @@ class EditorViewModelTest {
         fakeBorderRepo = FakeBorderRepository()
         fakeCustomPresetRepo = FakeCustomPresetRepository()
         fakeEditProjectRepo = FakeEditProjectRepository()
+        fakeUserPreferencesRepo = FakeUserPreferencesRepository()
         filterEngine = FilterEngine()
         filmBorderRenderer = FilmBorderRenderer()
         dateStampRenderer = DateStampRenderer()
@@ -80,6 +90,7 @@ class EditorViewModelTest {
             borderRepository = fakeBorderRepo,
             customPresetRepository = fakeCustomPresetRepo,
             editProjectRepository = fakeEditProjectRepo,
+            userPreferencesRepository = fakeUserPreferencesRepo,
             filterEngine = filterEngine,
             filmBorderRenderer = filmBorderRenderer,
             dateStampRenderer = dateStampRenderer,
@@ -231,6 +242,46 @@ class EditorViewModelTest {
 
         override suspend fun deleteProject(id: String) {
             projects.remove(id)
+        }
+    }
+
+    private class FakeUserPreferencesRepository : UserPreferencesRepository {
+        private val prefsFlow = MutableStateFlow(UserPreferences())
+        override val userPreferences: Flow<UserPreferences> = prefsFlow
+
+        override suspend fun setFlashMode(flashMode: FlashMode) {
+            prefsFlow.value = prefsFlow.value.copy(flashMode = flashMode)
+        }
+
+        override suspend fun setAspectRatio(aspectRatio: AspectRatioOption) {
+            prefsFlow.value = prefsFlow.value.copy(aspectRatio = aspectRatio)
+        }
+
+        override suspend fun setTimer(timer: TimerOption) {
+            prefsFlow.value = prefsFlow.value.copy(timer = timer)
+        }
+
+        override suspend fun setGridOverlayType(gridOverlayType: GridOverlayType) {
+            prefsFlow.value = prefsFlow.value.copy(gridOverlayType = gridOverlayType)
+        }
+
+        override suspend fun setDefaultFilterIntensity(intensity: Float) {
+            prefsFlow.value = prefsFlow.value.copy(defaultFilterIntensity = intensity)
+        }
+
+        override suspend fun setSaveOriginal(save: Boolean) {}
+        override suspend fun setSaveEdited(save: Boolean) {}
+        override suspend fun setExportQuality(quality: ExportQuality) {}
+        override suspend fun setThemePreference(theme: ThemePreference) {}
+
+        override suspend fun toggleFavoriteFilter(filterId: Int) {
+            val updated = prefsFlow.value.favoriteFilterIds.toMutableSet()
+            if (updated.contains(filterId)) {
+                updated.remove(filterId)
+            } else {
+                updated.add(filterId)
+            }
+            prefsFlow.value = prefsFlow.value.copy(favoriteFilterIds = updated)
         }
     }
 }

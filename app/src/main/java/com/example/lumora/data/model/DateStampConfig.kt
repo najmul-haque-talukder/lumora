@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class DateStampConfig(
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
     val format: DateStampFormat = DateStampFormat.YY_MM_DD,
     val style: DateStampStyle = DateStampStyle.VINTAGE_ORANGE,
     val fontSize: Float = 16f,

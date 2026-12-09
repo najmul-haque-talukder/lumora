@@ -61,6 +61,11 @@ class ProfileViewModelTest {
         override suspend fun setSaveEdited(save: Boolean) { _prefs.value = _prefs.value.copy(saveEdited = save) }
         override suspend fun setExportQuality(quality: ExportQuality) { _prefs.value = _prefs.value.copy(exportQuality = quality) }
         override suspend fun setThemePreference(theme: ThemePreference) { _prefs.value = _prefs.value.copy(themePreference = theme) }
+        override suspend fun toggleFavoriteFilter(filterId: Int) {
+            val updated = _prefs.value.favoriteFilterIds.toMutableSet()
+            if (updated.contains(filterId)) updated.remove(filterId) else updated.add(filterId)
+            _prefs.value = _prefs.value.copy(favoriteFilterIds = updated)
+        }
     }
 
     private class FakeEditProjectRepository : EditProjectRepository {

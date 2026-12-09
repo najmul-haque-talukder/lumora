@@ -94,6 +94,17 @@ class ImageExporter @Inject constructor(
         }
     }
 
+    /**
+     * Saves a high-resolution Bitmap directly to the device MediaStore gallery (Pictures/LUMORA).
+     */
+    suspend fun saveImageToGallery(
+        bitmap: Bitmap,
+        format: ExportFormat = ExportFormat.JPEG,
+        quality: ExportQuality = ExportQuality.HIGH
+    ): Uri? = withContext(Dispatchers.IO) {
+        writeToMediaStore(bitmap, format, quality)
+    }
+
     private fun loadFullBitmap(path: String): Bitmap? {
         return try {
             val file = File(path)

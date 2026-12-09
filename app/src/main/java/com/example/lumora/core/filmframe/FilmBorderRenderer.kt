@@ -139,7 +139,9 @@ class FilmBorderRenderer @Inject constructor(
                 Quad(side, height * (thicknessPct * 2.5f), side, side)
             }
             BorderType.CINEMA_WIDESCREEN -> {
-                val bar = height * max(thicknessPct * 1.5f, 0.12f)
+                val targetRatio = 2.39f
+                val contentHeight = width / targetRatio
+                val bar = max((height - contentHeight) / 2f, height * max(thicknessPct, 0.12f))
                 Quad(bar, bar, 0f, 0f)
             }
             BorderType.SPROCKET_HOLE -> {

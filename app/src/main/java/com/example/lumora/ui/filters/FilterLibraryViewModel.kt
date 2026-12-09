@@ -8,6 +8,7 @@ import com.example.lumora.data.model.FilterCategory
 import com.example.lumora.data.model.FilterPreset
 import com.example.lumora.data.repository.CustomPresetRepository
 import com.example.lumora.data.repository.FilterRepository
+import com.example.lumora.data.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,16 +21,16 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class FilterLibraryTab(val label: String) {
+    CINEMATIC("Cinematic"),
+    GLOW_DREAMY("Glow & Dreamy"),
     RETRO_NOSTALGIA("Retro & Nostalgia"),
     WARM_GOLDEN("Warm & Golden"),
-    GLOW_DREAMY("Glow & Dreamy"),
-    CINEMATIC("Cinematic"),
     ANALOG_FILM("Analog Film"),
     MODERN_EDITORIAL("Modern Editorial"),
     CREATIVE_EXPERIMENTAL("Creative & Experimental"),
     CUSTOM_PRESETS("Inspired Customs"),
     USER_PRESETS("User Presets"),
-    FAVORITES("Favorites")
+    FAVORITES("Favorites ❤️")
 }
 
 data class FilterDetailState(
@@ -39,9 +40,9 @@ data class FilterDetailState(
 )
 
 data class FilterLibraryUiState(
-    val activeTab: FilterLibraryTab = FilterLibraryTab.RETRO_NOSTALGIA,
+    val activeTab: FilterLibraryTab = FilterLibraryTab.CINEMATIC,
     val searchQuery: String = "",
-    val favoriteFilterIds: Set<Int> = emptySet(),
+    val favoriteFilterIds: Set<Int> = setOf(23, 17, 1),
     val selectedFilterDetail: FilterDetailState? = null,
     val customPresets: List<CustomPresetEntity> = emptyList()
 )
@@ -49,7 +50,8 @@ data class FilterLibraryUiState(
 @HiltViewModel
 class FilterLibraryViewModel @Inject constructor(
     private val filterRepository: FilterRepository,
-    private val customPresetRepository: CustomPresetRepository
+    private val customPresetRepository: CustomPresetRepository,
+    private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FilterLibraryUiState())
@@ -61,28 +63,32 @@ class FilterLibraryViewModel @Inject constructor(
         _allFilters,
         _uiState
     ) { filters, state ->
-        var list = when (state.activeTab) {
-            FilterLibraryTab.RETRO_NOSTALGIA -> filters.filter { it.category == FilterCategory.RETRO_NOSTALGIA }
-            FilterLibraryTab.WARM_GOLDEN -> filters.filter { it.category == FilterCategory.WARM_GOLDEN }
-            FilterLibraryTab.GLOW_DREAMY -> filters.filter { it.category == FilterCategory.GLOW_DREAMY }
-            FilterLibraryTab.CINEMATIC -> filters.filter { it.category == FilterCategory.CINEMATIC }
-            FilterLibraryTab.ANALOG_FILM -> filters.filter { it.category == FilterCategory.ANALOG_FILM }
-            FilterLibraryTab.MODERN_EDITORIAL -> filters.filter { it.category == FilterCategory.MODERN_EDITORIAL }
-            FilterLibraryTab.CREATIVE_EXPERIMENTAL -> filters.filter { it.category == FilterCategory.CREATIVE_EXPERIMENTAL }
-            FilterLibraryTab.CUSTOM_PRESETS -> filters.takeLast(5)
-            FilterLibraryTab.USER_PRESETS -> filters
-            FilterLibraryTab.FAVORITES -> filters.filter { state.favoriteFilterIds.contains(it.id) }
+        val baseList = if (state.searchQuery.isNotBlank()) {
+            filters
+        } else {
+            when (state.activeTab) {
+                FilterLibraryTab.CINEMATIC -> filters.filter { it.category == FilterCategory.CINEMATIC }
+                FilterLibraryTab.GLOW_DREAMY -> filters.filter { it.category == FilterCategory.GLOW_DREAMY }
+                FilterLibraryTab.RETRO_NOSTALGIA -> filters.filter { it.category == FilterCategory.RETRO_NOSTALGIA }
+                FilterLibraryTab.WARM_GOLDEN -> filters.filter { it.category == FilterCategory.WARM_GOLDEN }
+                FilterLibraryTab.ANALOG_FILM -> filters.filter { it.category == FilterCategory.ANALOG_FILM }
+                FilterLibraryTab.MODERN_EDITORIAL -> filters.filter { it.category == FilterCategory.MODERN_EDITORIAL }
+                FilterLibraryTab.CREATIVE_EXPERIMENTAL -> filters.filter { it.category == FilterCategory.CREATIVE_EXPERIMENTAL }
+                FilterLibraryTab.CUSTOM_PRESETS -> filters.takeLast(5)
+                FilterLibraryTab.USER_PRESETS -> filters
+                FilterLibraryTab.FAVORITES -> filters.filter { state.favoriteFilterIds.contains(it.id) }
+            }
         }
 
         if (state.searchQuery.isNotBlank()) {
             val query = state.searchQuery.trim().lowercase()
-            list = list.filter {
+            baseList.filter {
                 it.name.lowercase().contains(query) ||
                         it.description.lowercase().contains(query)
             }
+        } else {
+            baseList
         }
-
-        list
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -92,6 +98,7 @@ class FilterLibraryViewModel @Inject constructor(
     init {
         loadFilters()
         observeCustomPresets()
+        observeUserPreferences()
     }
 
     private fun loadFilters() {
@@ -109,6 +116,14 @@ class FilterLibraryViewModel @Inject constructor(
         }
     }
 
+    private fun observeUserPreferences() {
+        viewModelScope.launch {
+            userPreferencesRepository.userPreferences.collect { prefs ->
+                _uiState.update { it.copy(favoriteFilterIds = prefs.favoriteFilterIds) }
+            }
+        }
+    }
+
     fun setActiveTab(tab: FilterLibraryTab) {
         _uiState.update { it.copy(activeTab = tab) }
     }
@@ -118,14 +133,8 @@ class FilterLibraryViewModel @Inject constructor(
     }
 
     fun toggleFavorite(filterId: Int) {
-        _uiState.update { current ->
-            val updated = current.favoriteFilterIds.toMutableSet()
-            if (updated.contains(filterId)) {
-                updated.remove(filterId)
-            } else {
-                updated.add(filterId)
-            }
-            current.copy(favoriteFilterIds = updated)
+        viewModelScope.launch {
+            userPreferencesRepository.toggleFavoriteFilter(filterId)
         }
     }
 

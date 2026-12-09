@@ -2,7 +2,270 @@ package com.example.lumora.data.model
 
 object FilterCatalog {
     val filters: List<FilterPreset> = listOf(
-        // RETRO & NOSTALGIA (1 - 8)
+        // CINEMATIC (1st priority)
+        FilterPreset(
+            id = 23,
+            name = "Teal & Orange",
+            category = FilterCategory.CINEMATIC,
+            description = "Classic Hollywood blockbuster contrast curve, teal shadows and vibrant orange skin tones.",
+            parameters = AdjustmentParameters(
+                contrast = 0.35f, saturation = 0.20f, temperature = -0.12f, tint = -0.18f,
+                highlights = 0.22f, shadows = -0.22f, blacks = -0.10f, vignette = 0.25f
+            )
+        ),
+        FilterPreset(
+            id = 26,
+            name = "Hollywood",
+            category = FilterCategory.CINEMATIC,
+            description = "Rich blockbuster 35mm Hollywood look with golden highlights and moody dark blue-green shadows.",
+            parameters = AdjustmentParameters(
+                exposure = -0.02f, contrast = 0.32f, saturation = 0.15f, temperature = -0.18f,
+                tint = -0.10f, highlights = 0.22f, shadows = -0.20f, glow = 0.15f, halation = 0.20f, vignette = 0.22f
+            )
+        ),
+        FilterPreset(
+            id = 28,
+            name = "Moody Green",
+            category = FilterCategory.CINEMATIC,
+            description = "Deep cinematic moody green shadows, muted warm midtones, high contrast.",
+            parameters = AdjustmentParameters(
+                contrast = 0.30f, saturation = -0.10f, temperature = -0.15f, tint = -0.25f,
+                highlights = 0.15f, shadows = -0.25f, blacks = -0.15f, vignette = 0.28f
+            )
+        ),
+        FilterPreset(
+            id = 29,
+            name = "Midnight Blue",
+            category = FilterCategory.CINEMATIC,
+            description = "Cool midnight blue shadow tones paired with warm tungsten highlight glow.",
+            parameters = AdjustmentParameters(
+                exposure = -0.06f, contrast = 0.38f, saturation = 0.18f, temperature = -0.32f,
+                tint = -0.08f, highlights = 0.25f, shadows = -0.30f, blacks = -0.18f, glow = 0.18f, vignette = 0.30f
+            )
+        ),
+        FilterPreset(
+            id = 24,
+            name = "Film Noir",
+            category = FilterCategory.CINEMATIC,
+            description = "Dramatic high-contrast black and white with crushed blacks and bright highlights.",
+            parameters = AdjustmentParameters(
+                contrast = 0.45f, saturation = -1.0f, highlights = 0.30f, shadows = -0.35f,
+                blacks = -0.25f, grain = 0.20f, vignette = 0.32f
+            )
+        ),
+        FilterPreset(
+            id = 57,
+            name = "Golden Diner Window",
+            category = FilterCategory.CINEMATIC,
+            description = "High contrast split-tone (teal window haze vs warm orange interior), atmospheric light leak.",
+            parameters = AdjustmentParameters(
+                contrast = 0.30f, temperature = 0.25f, tint = -0.10f, lightLeak = 0.30f,
+                shadows = -0.15f, highlights = 0.20f, bloom = 0.20f
+            )
+        ),
+        FilterPreset(
+            id = 27,
+            name = "Cyberpunk Teal",
+            category = FilterCategory.CINEMATIC,
+            description = "Vibrant neon contrast with electric cyan shadows, hot orange highlights, and dark shadows.",
+            parameters = AdjustmentParameters(
+                contrast = 0.40f, saturation = 0.45f, vibrance = 0.35f, temperature = -0.22f,
+                tint = 0.28f, blacks = -0.20f, glow = 0.25f, chromaticAberration = 0.18f, vignette = 0.25f
+            )
+        ),
+        FilterPreset(
+            id = 25,
+            name = "Blockbuster 35mm",
+            category = FilterCategory.CINEMATIC,
+            description = "Rich cinematic density, deep shadows, subtle halation, and filmic curve.",
+            parameters = AdjustmentParameters(
+                exposure = -0.04f, contrast = 0.28f, saturation = 0.12f, temperature = 0.08f,
+                tint = -0.05f, shadows = -0.18f, halation = 0.25f, grain = 0.15f, vignette = 0.25f
+            )
+        ),
+        FilterPreset(
+            id = 53,
+            name = "Teal & Warm Amber Story",
+            category = FilterCategory.CINEMATIC,
+            description = "Film-inspired color grading with teal shadows, warm golden skin tones, subtle halation.",
+            parameters = AdjustmentParameters(
+                temperature = 0.15f, tint = -0.15f, contrast = 0.20f, saturation = 0.15f,
+                halation = 0.18f, vignette = 0.15f
+            )
+        ),
+        FilterPreset(
+            id = 60,
+            name = "Dune Spice",
+            category = FilterCategory.CINEMATIC,
+            description = "Desert Amber & Cyan Sky split-tone inspired by epic desert cinema with intense warm highlights and deep cyan shadows.",
+            parameters = AdjustmentParameters(
+                exposure = 0.05f, contrast = 0.35f, temperature = 0.38f, tint = -0.22f,
+                highlights = 0.25f, shadows = -0.20f, bloom = 0.20f, halation = 0.30f,
+                anamorphicFlare = 0.25f, vignette = 0.20f
+            )
+        ),
+        FilterPreset(
+            id = 61,
+            name = "Blade Runner 2049",
+            category = FilterCategory.CINEMATIC,
+            description = "Neon Magenta & Industrial Amber sci-fi mood with moody glowing atmospheric haze and horizontal streak flare.",
+            parameters = AdjustmentParameters(
+                contrast = 0.42f, saturation = 0.35f, vibrance = 0.30f, temperature = 0.18f,
+                tint = 0.35f, blacks = -0.15f, glow = 0.30f, chromaticAberration = 0.22f,
+                anamorphicFlare = 0.45f, vignette = 0.28f
+            )
+        ),
+        FilterPreset(
+            id = 62,
+            name = "Matrix Code",
+            category = FilterCategory.CINEMATIC,
+            description = "Deep Emerald & Lifted Charcoal green-tinted digital noir aesthetics with high contrast density.",
+            parameters = AdjustmentParameters(
+                exposure = -0.05f, contrast = 0.38f, saturation = -0.15f, temperature = -0.25f,
+                tint = -0.45f, shadows = -0.25f, blacks = 0.12f, fade = 0.10f,
+                anamorphicFlare = 0.20f, vignette = 0.32f
+            )
+        ),
+        FilterPreset(
+            id = 63,
+            name = "Oppenheimer 70mm",
+            category = FilterCategory.CINEMATIC,
+            description = "High Contrast Monochrome 70mm Film preset with rich silver highlights, crushed darks, and IMAX grain.",
+            parameters = AdjustmentParameters(
+                exposure = -0.02f, contrast = 0.52f, saturation = -1.0f, highlights = 0.32f,
+                shadows = -0.35f, blacks = -0.20f, grain = 0.35f, vignette = 0.25f
+            )
+        ),
+        FilterPreset(
+            id = 64,
+            name = "Interstellar Gold",
+            category = FilterCategory.CINEMATIC,
+            description = "Warm Cosmic Glow & Deep Space Contrast with golden highlight bloom and anamorphic streak flares.",
+            parameters = AdjustmentParameters(
+                exposure = 0.04f, contrast = 0.36f, saturation = 0.18f, temperature = 0.32f,
+                tint = 0.05f, highlights = 0.25f, shadows = -0.22f, glow = 0.28f, bloom = 0.35f,
+                anamorphicFlare = 0.40f, vignette = 0.24f
+            )
+        ),
+        FilterPreset(
+            id = 65,
+            name = "La La Land Vintage",
+            category = FilterCategory.CINEMATIC,
+            description = "Pastel Sunset Hollywood Magenta color grade with dreamlike soft bloom and vintage warmth.",
+            parameters = AdjustmentParameters(
+                exposure = 0.06f, contrast = 0.15f, saturation = 0.28f, temperature = 0.15f,
+                tint = 0.25f, highlights = 0.18f, softFocus = 0.20f, bloom = 0.30f,
+                halation = 0.22f, vignette = 0.15f
+            )
+        ),
+
+        // GLOW & DREAMY (2nd priority)
+        FilterPreset(
+            id = 17,
+            name = "Angel Glow",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Pure ethereal white-pink soft bloom with luminous highlights, halation, and warm ivory tones.",
+            parameters = AdjustmentParameters(
+                exposure = 0.08f, contrast = -0.08f, saturation = 0.08f, temperature = 0.10f,
+                tint = 0.12f, highlights = 0.15f, blacks = 0.08f, glow = 0.45f, bloom = 0.65f,
+                halation = 0.50f, softFocus = 0.30f
+            )
+        ),
+        FilterPreset(
+            id = 14,
+            name = "Dreamy Haze",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Soft morning dew haze with cool blue-green diffusion and misty highlight bloom.",
+            parameters = AdjustmentParameters(
+                brightness = 0.08f, contrast = -0.18f, saturation = -0.12f, temperature = -0.20f,
+                tint = -0.10f, shadows = 0.25f, glow = 0.38f, bloom = 0.50f, softFocus = 0.35f
+            )
+        ),
+        FilterPreset(
+            id = 20,
+            name = "Golden Hour Glow",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Rich warm golden hour bloom with amber light leak, glowing warmth, and sunlit atmosphere.",
+            parameters = AdjustmentParameters(
+                exposure = 0.06f, contrast = 0.08f, saturation = 0.20f, vibrance = 0.22f,
+                temperature = 0.36f, tint = 0.06f, highlights = 0.18f, glow = 0.40f, bloom = 0.60f,
+                halation = 0.35f, lightLeak = 0.45f
+            )
+        ),
+        FilterPreset(
+            id = 16,
+            name = "Pearl Velvet",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Soft velvet glow with pearl white diffusion, reduced contrast, and gentle fade.",
+            parameters = AdjustmentParameters(
+                contrast = -0.12f, saturation = -0.08f, vibrance = 0.10f, temperature = 0.04f,
+                highlights = 0.10f, shadows = 0.18f, fade = 0.15f, glow = 0.35f, bloom = 0.55f, softFocus = 0.40f
+            )
+        ),
+        FilterPreset(
+            id = 19,
+            name = "Ethereal Fairytale",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Soft focus diffusion, glowing fairytale highlights, and balanced cyan-gold atmospheric tones.",
+            parameters = AdjustmentParameters(
+                contrast = -0.15f, saturation = -0.05f, temperature = 0.05f, tint = -0.08f,
+                shadows = 0.25f, glow = 0.42f, bloom = 0.52f, halation = 0.40f, softFocus = 0.45f
+            )
+        ),
+        FilterPreset(
+            id = 15,
+            name = "Romantic Candlelight",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Warm cozy candlelight glow with rich golden light leak, amber warmth, and soft bloom.",
+            parameters = AdjustmentParameters(
+                exposure = 0.04f, contrast = 0.06f, saturation = 0.18f, temperature = 0.44f,
+                tint = 0.08f, highlights = 0.15f, glow = 0.45f, bloom = 0.55f, halation = 0.38f, lightLeak = 0.40f
+            )
+        ),
+        FilterPreset(
+            id = 18,
+            name = "Dreamy Pastel Haze",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Soft pastel pink/violet haze with lifted blacks, gentle light leak, and airy vibrance.",
+            parameters = AdjustmentParameters(
+                contrast = -0.18f, saturation = -0.05f, vibrance = 0.20f, temperature = 0.08f,
+                tint = 0.18f, shadows = 0.20f, blacks = 0.12f, fade = 0.22f, glow = 0.35f,
+                bloom = 0.58f, halation = 0.32f, lightLeak = 0.35f, softFocus = 0.35f
+            )
+        ),
+        FilterPreset(
+            id = 21,
+            name = "Aesthetic Film Bloom",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Nostalgic 70s cinema bloom with warm orange-teal halation and subtle analog grain.",
+            parameters = AdjustmentParameters(
+                contrast = 0.10f, saturation = 0.12f, temperature = 0.18f, tint = -0.12f,
+                highlights = 0.12f, grain = 0.25f, glow = 0.35f, bloom = 0.58f, halation = 0.48f, vignette = 0.15f
+            )
+        ),
+        FilterPreset(
+            id = 22,
+            name = "Vintage Romance Glow",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Warm vintage blush glow with subtle vibrance, soft highlight roll-off, and silky diffusion.",
+            parameters = AdjustmentParameters(
+                brightness = 0.05f, contrast = -0.08f, saturation = 0.10f, vibrance = 0.15f,
+                temperature = 0.16f, tint = 0.12f, highlights = 0.12f, shadows = 0.10f,
+                glow = 0.38f, bloom = 0.50f, halation = 0.32f, softFocus = 0.30f
+            )
+        ),
+        FilterPreset(
+            id = 54,
+            name = "Misty Meadow",
+            category = FilterCategory.GLOW_DREAMY,
+            description = "Soft green tint, dreamy bloom (0.4f), highlight roll-off, soft focus effect.",
+            parameters = AdjustmentParameters(
+                tint = -0.18f, bloom = 0.40f, glow = 0.30f, highlights = -0.15f,
+                contrast = -0.10f, shadows = 0.12f
+            )
+        ),
+
+        // RETRO & NOSTALGIA
         FilterPreset(
             id = 1,
             name = "Kodachrome 64",
@@ -84,8 +347,18 @@ object FilterCatalog {
                 grain = 0.50f, chromaticAberration = 0.35f, lightLeak = 0.10f
             )
         ),
+        FilterPreset(
+            id = 58,
+            name = "Filmic Retro Poster",
+            category = FilterCategory.RETRO_NOSTALGIA,
+            description = "Faded vintage sepia-brown tint, coarse grain (0.4f), low contrast lifted blacks.",
+            parameters = AdjustmentParameters(
+                contrast = -0.18f, temperature = 0.30f, tint = 0.15f, grain = 0.40f,
+                blacks = 0.20f, fade = 0.25f, saturation = -0.20f
+            )
+        ),
 
-        // WARM & GOLDEN (9 - 13)
+        // WARM & GOLDEN
         FilterPreset(
             id = 9,
             name = "Golden Hour 70s",
@@ -136,176 +409,48 @@ object FilterCatalog {
                 highlights = -0.10f, shadows = 0.15f, fade = 0.12f
             )
         ),
-
-        // GLOW & DREAMY (14 - 22)
         FilterPreset(
-            id = 14,
-            name = "Misty Morning Dream",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Soft morning dew haze with cool blue-green diffusion and misty highlight bloom.",
+            id = 51,
+            name = "Record Store Warmth",
+            category = FilterCategory.WARM_GOLDEN,
+            description = "Warm tungsten amber tint, high highlight bloom (0.35f), lifted blacks.",
             parameters = AdjustmentParameters(
-                brightness = 0.08f, contrast = -0.18f, saturation = -0.12f, temperature = -0.20f,
-                tint = -0.10f, shadows = 0.25f, glow = 0.38f, bloom = 0.50f, softFocus = 0.35f
+                temperature = 0.35f, tint = 0.10f, bloom = 0.35f,
+                blacks = 0.15f, highlights = 0.10f, saturation = 0.15f
             )
         ),
         FilterPreset(
-            id = 15,
-            name = "Romantic Candlelight",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Warm cozy candlelight glow with rich golden light leak, amber warmth, and soft bloom.",
+            id = 52,
+            name = "Golden Canopy",
+            category = FilterCategory.WARM_GOLDEN,
+            description = "Deep contrast, strong warmth (+15), high shadows lift (+0.1f), vignette.",
             parameters = AdjustmentParameters(
-                exposure = 0.04f, contrast = 0.06f, saturation = 0.18f, temperature = 0.44f,
-                tint = 0.08f, highlights = 0.15f, glow = 0.45f, bloom = 0.55f, halation = 0.38f, lightLeak = 0.40f
+                contrast = 0.25f, temperature = 0.40f, shadows = 0.10f, vignette = 0.20f,
+                saturation = 0.12f
             )
         ),
         FilterPreset(
-            id = 16,
-            name = "Pearl Velvet Haze",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Soft velvet glow with pearl white diffusion, reduced contrast, and gentle fade.",
+            id = 56,
+            name = "Sunflower Amber Motion",
+            category = FilterCategory.WARM_GOLDEN,
+            description = "Soft motion glow, rich golden yellow shift, warm highlight halation.",
             parameters = AdjustmentParameters(
-                contrast = -0.12f, saturation = -0.08f, vibrance = 0.10f, temperature = 0.04f,
-                highlights = 0.10f, shadows = 0.18f, fade = 0.15f, glow = 0.35f, bloom = 0.55f, softFocus = 0.40f
+                temperature = 0.42f, vibrance = 0.25f, glow = 0.35f, halation = 0.25f,
+                exposure = 0.08f, saturation = 0.20f
             )
         ),
         FilterPreset(
-            id = 17,
-            name = "Angel Glow",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Pure ethereal white-pink soft bloom with luminous highlights, halation, and warm ivory tones.",
+            id = 59,
+            name = "Sunbeam Ray",
+            category = FilterCategory.WARM_GOLDEN,
+            description = "Backlit sun flare effect, silhouetted contrast enhancement, warm halation spread.",
             parameters = AdjustmentParameters(
-                exposure = 0.08f, contrast = -0.08f, saturation = 0.08f, temperature = 0.10f,
-                tint = 0.12f, highlights = 0.15f, blacks = 0.08f, glow = 0.45f, bloom = 0.65f,
-                halation = 0.50f, softFocus = 0.30f
-            )
-        ),
-        FilterPreset(
-            id = 18,
-            name = "Dreamy Pastel Haze",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Soft pastel pink/violet haze with lifted blacks, gentle light leak, and airy vibrance.",
-            parameters = AdjustmentParameters(
-                contrast = -0.18f, saturation = -0.05f, vibrance = 0.20f, temperature = 0.08f,
-                tint = 0.18f, shadows = 0.20f, blacks = 0.12f, fade = 0.22f, glow = 0.35f,
-                bloom = 0.58f, halation = 0.32f, lightLeak = 0.35f, softFocus = 0.35f
-            )
-        ),
-        FilterPreset(
-            id = 19,
-            name = "Ethereal Fairytale",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Soft focus diffusion, glowing fairytale highlights, and balanced cyan-gold atmospheric tones.",
-            parameters = AdjustmentParameters(
-                contrast = -0.15f, saturation = -0.05f, temperature = 0.05f, tint = -0.08f,
-                shadows = 0.25f, glow = 0.42f, bloom = 0.52f, halation = 0.40f, softFocus = 0.45f
-            )
-        ),
-        FilterPreset(
-            id = 20,
-            name = "Golden Hour Glow",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Rich warm golden hour bloom with amber light leak, glowing warmth, and sunlit atmosphere.",
-            parameters = AdjustmentParameters(
-                exposure = 0.06f, contrast = 0.08f, saturation = 0.20f, vibrance = 0.22f,
-                temperature = 0.36f, tint = 0.06f, highlights = 0.18f, glow = 0.40f, bloom = 0.60f,
-                halation = 0.35f, lightLeak = 0.45f
-            )
-        ),
-        FilterPreset(
-            id = 21,
-            name = "Aesthetic Film Bloom",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Nostalgic 70s cinema bloom with warm orange-teal halation and subtle analog grain.",
-            parameters = AdjustmentParameters(
-                contrast = 0.10f, saturation = 0.12f, temperature = 0.18f, tint = -0.12f,
-                highlights = 0.12f, grain = 0.25f, glow = 0.35f, bloom = 0.58f, halation = 0.48f, vignette = 0.15f
-            )
-        ),
-        FilterPreset(
-            id = 22,
-            name = "Vintage Romance Glow",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Warm vintage blush glow with subtle vibrance, soft highlight roll-off, and silky diffusion.",
-            parameters = AdjustmentParameters(
-                brightness = 0.05f, contrast = -0.08f, saturation = 0.10f, vibrance = 0.15f,
-                temperature = 0.16f, tint = 0.12f, highlights = 0.12f, shadows = 0.10f,
-                glow = 0.38f, bloom = 0.50f, halation = 0.32f, softFocus = 0.30f
+                contrast = 0.32f, temperature = 0.38f, lightLeak = 0.35f, halation = 0.30f,
+                glow = 0.20f, highlights = 0.25f
             )
         ),
 
-        // CINEMATIC (23 - 29)
-        FilterPreset(
-            id = 23,
-            name = "Teal & Orange",
-            category = FilterCategory.CINEMATIC,
-            description = "Classic Hollywood blockbuster contrast curve, teal shadows and orange skin tones.",
-            parameters = AdjustmentParameters(
-                contrast = 0.25f, saturation = 0.15f, temperature = -0.10f, tint = -0.15f,
-                highlights = 0.15f, shadows = -0.15f, vignette = 0.20f
-            )
-        ),
-        FilterPreset(
-            id = 24,
-            name = "Noir Mood",
-            category = FilterCategory.CINEMATIC,
-            description = "Dramatic high-contrast black and white with crushed blacks and bright highlights.",
-            parameters = AdjustmentParameters(
-                contrast = 0.40f, saturation = -1.0f, highlights = 0.25f, shadows = -0.30f,
-                blacks = -0.20f, vignette = 0.30f
-            )
-        ),
-        FilterPreset(
-            id = 25,
-            name = "Blockbuster 35",
-            category = FilterCategory.CINEMATIC,
-            description = "Rich cinematic density, deep shadows, subtle halation, and filmic curve.",
-            parameters = AdjustmentParameters(
-                exposure = -0.04f, contrast = 0.20f, saturation = 0.10f, temperature = 0.08f,
-                shadows = -0.12f, halation = 0.20f, vignette = 0.22f
-            )
-        ),
-        FilterPreset(
-            id = 26,
-            name = "Hollywood Night",
-            category = FilterCategory.CINEMATIC,
-            description = "Cool midnight blue shadow tones paired with warm tungsten highlight glow.",
-            parameters = AdjustmentParameters(
-                exposure = -0.08f, contrast = 0.30f, saturation = 0.12f, temperature = -0.25f,
-                tint = -0.10f, highlights = 0.20f, shadows = -0.25f, glow = 0.15f
-            )
-        ),
-        FilterPreset(
-            id = 27,
-            name = "Cyberpunk Neon",
-            category = FilterCategory.CINEMATIC,
-            description = "Vibrant neon contrast with electric blues, hot pink highlights, and dark shadows.",
-            parameters = AdjustmentParameters(
-                contrast = 0.35f, saturation = 0.40f, vibrance = 0.35f, temperature = -0.20f,
-                tint = 0.30f, blacks = -0.20f, glow = 0.20f, chromaticAberration = 0.15f
-            )
-        ),
-        FilterPreset(
-            id = 28,
-            name = "Desaturated Drama",
-            category = FilterCategory.CINEMATIC,
-            description = "Gritty cinematic mood with desaturated colors and strong micro-contrast.",
-            parameters = AdjustmentParameters(
-                contrast = 0.30f, saturation = -0.45f, vibrance = -0.30f, temperature = -0.05f,
-                shadows = -0.15f, vignette = 0.25f
-            )
-        ),
-        FilterPreset(
-            id = 29,
-            name = "Vintage Cinema",
-            category = FilterCategory.CINEMATIC,
-            description = "Warm classic movie reel look with soft vignette and faded blacks.",
-            parameters = AdjustmentParameters(
-                contrast = 0.12f, saturation = -0.10f, temperature = 0.22f, tint = 0.05f,
-                shadows = 0.15f, fade = 0.18f, vignette = 0.28f
-            )
-        ),
-
-        // ANALOG FILM (30 - 36)
+        // ANALOG FILM
         FilterPreset(
             id = 30,
             name = "Portra 400",
@@ -377,7 +522,7 @@ object FilterCatalog {
             )
         ),
 
-        // MODERN EDITORIAL (37 - 43)
+        // MODERN EDITORIAL
         FilterPreset(
             id = 37,
             name = "Vogue Minimal",
@@ -449,7 +594,7 @@ object FilterCatalog {
             )
         ),
 
-        // CREATIVE & EXPERIMENTAL (44 - 50)
+        // CREATIVE & EXPERIMENTAL
         FilterPreset(
             id = 44,
             name = "Infrared Dream",
@@ -521,48 +666,6 @@ object FilterCatalog {
                 temperature = 0.20f, tint = 0.25f, lightLeak = 0.35f, chromaticAberration = 0.30f
             )
         ),
-
-        // CUSTOM INSPIRED SIGNATURE FILTERS (51 - 59)
-        FilterPreset(
-            id = 51,
-            name = "Record Store Warmth",
-            category = FilterCategory.WARM_GOLDEN,
-            description = "Warm tungsten amber tint, high highlight bloom (0.35f), lifted blacks.",
-            parameters = AdjustmentParameters(
-                temperature = 0.35f, tint = 0.10f, bloom = 0.35f,
-                blacks = 0.15f, highlights = 0.10f, saturation = 0.15f
-            )
-        ),
-        FilterPreset(
-            id = 52,
-            name = "Golden Canopy",
-            category = FilterCategory.WARM_GOLDEN,
-            description = "Deep contrast, strong warmth (+15), high shadows lift (+0.1f), vignette.",
-            parameters = AdjustmentParameters(
-                contrast = 0.25f, temperature = 0.40f, shadows = 0.10f, vignette = 0.20f,
-                saturation = 0.12f
-            )
-        ),
-        FilterPreset(
-            id = 53,
-            name = "Teal & Warm Amber Story",
-            category = FilterCategory.CINEMATIC,
-            description = "Film-inspired color grading with teal shadows, warm golden skin tones, subtle halation.",
-            parameters = AdjustmentParameters(
-                temperature = 0.15f, tint = -0.15f, contrast = 0.20f, saturation = 0.15f,
-                halation = 0.18f, vignette = 0.15f
-            )
-        ),
-        FilterPreset(
-            id = 54,
-            name = "Misty Meadow",
-            category = FilterCategory.GLOW_DREAMY,
-            description = "Soft green tint, dreamy bloom (0.4f), highlight roll-off, soft focus effect.",
-            parameters = AdjustmentParameters(
-                tint = -0.18f, bloom = 0.40f, glow = 0.30f, highlights = -0.15f,
-                contrast = -0.10f, shadows = 0.12f
-            )
-        ),
         FilterPreset(
             id = 55,
             name = "Emerald Forest Mist",
@@ -571,46 +674,6 @@ object FilterCatalog {
             parameters = AdjustmentParameters(
                 tint = -0.25f, temperature = -0.10f, bloom = 0.35f, glow = 0.25f,
                 shadows = -0.10f, highlights = 0.15f, contrast = 0.18f
-            )
-        ),
-        FilterPreset(
-            id = 56,
-            name = "Sunflower Amber Motion",
-            category = FilterCategory.WARM_GOLDEN,
-            description = "Soft motion glow, rich golden yellow shift, warm highlight halation.",
-            parameters = AdjustmentParameters(
-                temperature = 0.42f, vibrance = 0.25f, glow = 0.35f, halation = 0.25f,
-                exposure = 0.08f, saturation = 0.20f
-            )
-        ),
-        FilterPreset(
-            id = 57,
-            name = "Golden Diner Window",
-            category = FilterCategory.CINEMATIC,
-            description = "High contrast split-tone (teal window haze vs warm orange interior), atmospheric light leak.",
-            parameters = AdjustmentParameters(
-                contrast = 0.30f, temperature = 0.25f, tint = -0.10f, lightLeak = 0.30f,
-                shadows = -0.15f, highlights = 0.20f, bloom = 0.20f
-            )
-        ),
-        FilterPreset(
-            id = 58,
-            name = "Filmic Retro Poster",
-            category = FilterCategory.RETRO_NOSTALGIA,
-            description = "Faded vintage sepia-brown tint, coarse grain (0.4f), low contrast lifted blacks.",
-            parameters = AdjustmentParameters(
-                contrast = -0.18f, temperature = 0.30f, tint = 0.15f, grain = 0.40f,
-                blacks = 0.20f, fade = 0.25f, saturation = -0.20f
-            )
-        ),
-        FilterPreset(
-            id = 59,
-            name = "Sunbeam Ray",
-            category = FilterCategory.WARM_GOLDEN,
-            description = "Backlit sun flare effect, silhouetted contrast enhancement, warm halation spread.",
-            parameters = AdjustmentParameters(
-                contrast = 0.32f, temperature = 0.38f, lightLeak = 0.35f, halation = 0.30f,
-                glow = 0.20f, highlights = 0.25f
             )
         )
     )

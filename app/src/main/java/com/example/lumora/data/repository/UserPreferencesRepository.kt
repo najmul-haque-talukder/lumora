@@ -23,6 +23,7 @@ interface UserPreferencesRepository {
     suspend fun setSaveEdited(save: Boolean)
     suspend fun setExportQuality(quality: ExportQuality)
     suspend fun setThemePreference(theme: ThemePreference)
+    suspend fun toggleFavoriteFilter(filterId: Int)
 }
 
 @Singleton
@@ -66,5 +67,9 @@ class UserPreferencesRepositoryImpl @Inject constructor(
 
     override suspend fun setThemePreference(theme: ThemePreference) {
         preferences.setThemePreference(theme)
+    }
+
+    override suspend fun toggleFavoriteFilter(filterId: Int) {
+        preferences.toggleFavoriteFilter(filterId)
     }
 }

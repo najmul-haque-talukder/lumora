@@ -5,11 +5,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -32,10 +34,15 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.example.lumora.core.filter.VideoFilterProcessor
 import com.example.lumora.data.model.AspectRatioOption
+import com.example.lumora.data.model.FilterPreset
 import com.example.lumora.data.model.FlashMode
+import com.example.lumora.data.model.VideoFrameRate
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -53,7 +60,8 @@ enum class CameraMode {
 
 @Singleton
 class CameraManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val videoFilterProcessor: VideoFilterProcessor
 ) {
 
     private var cameraProvider: ProcessCameraProvider? = null
@@ -74,6 +82,9 @@ class CameraManager @Inject constructor(
         private set
 
     var currentCameraMode: CameraMode = CameraMode.PHOTO
+        private set
+
+    var currentVideoFrameRate: VideoFrameRate = VideoFrameRate.FPS_24
         private set
 
     /**
@@ -108,11 +119,13 @@ class CameraManager @Inject constructor(
         lensFacing: Int = currentLensFacing,
         flashMode: FlashMode = currentFlashMode,
         aspectRatio: AspectRatioOption = currentAspectRatio,
-        cameraMode: CameraMode = currentCameraMode
+        cameraMode: CameraMode = currentCameraMode,
+        videoFrameRate: VideoFrameRate = currentVideoFrameRate
     ) = withContext(Dispatchers.Main) {
         currentFlashMode = flashMode
         currentAspectRatio = aspectRatio
         currentCameraMode = cameraMode
+        currentVideoFrameRate = videoFrameRate
 
         val provider = cameraProvider ?: getCameraProvider()
 
@@ -145,20 +158,41 @@ class CameraManager @Inject constructor(
         currentLensFacing = requestedLensFacing
 
         val targetAspectRatio = when (aspectRatio) {
-            AspectRatioOption.RATIO_16_9, AspectRatioOption.RATIO_FULL -> AspectRatio.RATIO_16_9
+            AspectRatioOption.RATIO_16_9, AspectRatioOption.RATIO_FULL, AspectRatioOption.RATIO_2_39_1 -> AspectRatio.RATIO_16_9
             else -> AspectRatio.RATIO_4_3
         }
 
-        // Preview setup
-        preview = Preview.Builder()
+        // Preview setup with Video / Preview Stabilization support via Camera2Interop
+        val previewBuilder = Preview.Builder()
             .setTargetAspectRatio(targetAspectRatio)
+
+        try {
+            val previewExtender = Camera2Interop.Extender(previewBuilder)
+            previewExtender.setCaptureRequestOption(
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            )
+            previewExtender.setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+            )
+            val fpsRange = android.util.Range(videoFrameRate.fps, videoFrameRate.fps)
+            previewExtender.setCaptureRequestOption(
+                CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                fpsRange
+            )
+        } catch (e: Exception) {
+            Log.w("CameraManager", "Preview stabilization not supported on hardware", e)
+        }
+
+        preview = previewBuilder
             .build()
             .also { p ->
                 p.setSurfaceProvider(ContextCompat.getMainExecutor(context), previewView.surfaceProvider)
             }
 
-        // Image Capture setup
-        val captureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+        // Image Capture setup with zero shutter lag (CAPTURE_MODE_MINIMIZE_LATENCY)
+        val captureMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
         val imageCaptureBuilder = ImageCapture.Builder()
             .setCaptureMode(captureMode)
             .setTargetAspectRatio(targetAspectRatio)
@@ -170,21 +204,39 @@ class CameraManager @Inject constructor(
         }
         imageCapture = imageCaptureBuilder.build()
 
-        // Video Capture setup
+        // Video Capture setup with Video Stabilization support via Camera2Interop
         val recorder = Recorder.Builder()
             .setQualitySelector(QualitySelector.from(Quality.HIGHEST, FallbackStrategy.higherQualityOrLowerThan(Quality.SD)))
             .build()
-        videoCapture = VideoCapture.withOutput(recorder)
+
+        val videoCaptureBuilder = VideoCapture.Builder(recorder)
+        try {
+            val videoExtender = Camera2Interop.Extender(videoCaptureBuilder)
+            videoExtender.setCaptureRequestOption(
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            )
+            videoExtender.setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+            )
+            val fpsRange = android.util.Range(videoFrameRate.fps, videoFrameRate.fps)
+            videoExtender.setCaptureRequestOption(
+                CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                fpsRange
+            )
+        } catch (e: Exception) {
+            Log.w("CameraManager", "Video stabilization not supported on hardware", e)
+        }
+        videoCapture = videoCaptureBuilder.build()
 
         try {
             provider.unbindAll()
 
+            // Bind VideoCapture directly with Preview and ImageCapture on cameraProvider
             val useCases = mutableListOf<UseCase>(preview!!)
-            if (cameraMode == CameraMode.PHOTO) {
-                useCases.add(imageCapture!!)
-            } else {
-                useCases.add(videoCapture!!)
-            }
+            if (imageCapture != null) useCases.add(imageCapture!!)
+            if (videoCapture != null) useCases.add(videoCapture!!)
 
             camera = provider.bindToLifecycle(
                 lifecycleOwner,
@@ -197,14 +249,19 @@ class CameraManager @Inject constructor(
             camera?.cameraControl?.enableTorch(enableTorch)
 
         } catch (e: Exception) {
-            Log.e("CameraManager", "Error binding camera use cases", e)
+            Log.e("CameraManager", "Error binding all camera use cases, attempting fallback", e)
             try {
                 provider.unbindAll()
+                val fallbackUseCases = mutableListOf<UseCase>(preview!!)
+                if (cameraMode == CameraMode.PHOTO) {
+                    if (imageCapture != null) fallbackUseCases.add(imageCapture!!)
+                } else {
+                    if (videoCapture != null) fallbackUseCases.add(videoCapture!!)
+                }
                 camera = provider.bindToLifecycle(
                     lifecycleOwner,
                     cameraSelector,
-                    preview,
-                    imageCapture
+                    *fallbackUseCases.toTypedArray()
                 )
             } catch (fallbackEx: Exception) {
                 Log.e("CameraManager", "Fallback binding failed", fallbackEx)
@@ -223,12 +280,29 @@ class CameraManager @Inject constructor(
         camera?.cameraControl?.enableTorch(flashMode == FlashMode.TORCH)
     }
 
+    fun setVideoFrameRate(frameRate: VideoFrameRate) {
+        currentVideoFrameRate = frameRate
+    }
+
     fun getExposureRange(): Range<Int>? {
         return camera?.cameraInfo?.exposureState?.exposureCompensationRange
     }
 
     fun setExposureCompensation(index: Int) {
         camera?.cameraControl?.setExposureCompensationIndex(index)
+    }
+
+    /**
+     * Controls hardware zoom ratio.
+     */
+    fun setZoomRatio(zoomRatio: Float): Float {
+        val cam = camera ?: return zoomRatio
+        val zoomState = cam.cameraInfo.zoomState.value
+        val minZoom = zoomState?.minZoomRatio ?: 0.5f
+        val maxZoom = zoomState?.maxZoomRatio ?: 5.0f
+        val clamped = zoomRatio.coerceIn(minZoom, maxZoom)
+        cam.cameraControl.setZoomRatio(clamped)
+        return clamped
     }
 
     fun focusAndMetering(x: Float, y: Float, width: Int, height: Int, onComplete: (Boolean) -> Unit = {}) {
@@ -291,9 +365,14 @@ class CameraManager @Inject constructor(
 
     /**
      * Starts video recording using CameraX VideoCapture and Recorder.
+     * Applies active filter color matrix / parameters to the output video file if filter is active.
      */
     fun startRecording(
         outputFile: File,
+        filterPreset: FilterPreset? = null,
+        filterIntensity: Float = 1.0f,
+        glowIntensity: Float = 0.0f,
+        isAudioMuted: Boolean = false,
         onVideoSaved: (File) -> Unit,
         onError: (Exception) -> Unit
     ) {
@@ -303,11 +382,11 @@ class CameraManager @Inject constructor(
         }
 
         val fileOutputOptions = FileOutputOptions.Builder(outputFile).build()
-        val pendingRecording = vCapture.output.prepareRecording(context, fileOutputOptions)
+        var pendingRecording = vCapture.output.prepareRecording(context, fileOutputOptions)
 
-        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (!isAudioMuted && ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             try {
-                pendingRecording.withAudioEnabled()
+                pendingRecording = pendingRecording.withAudioEnabled()
             } catch (e: SecurityException) {
                 Log.w("CameraManager", "Record audio permission check security exception", e)
             }
@@ -316,19 +395,33 @@ class CameraManager @Inject constructor(
         activeRecording = pendingRecording.start(ContextCompat.getMainExecutor(context)) { event ->
             when (event) {
                 is VideoRecordEvent.Finalize -> {
-                    if (!event.hasError()) {
-                        saveVideoToMediaStore(outputFile)
-                        onVideoSaved(outputFile)
+                    val isSuccess = !event.hasError() || (outputFile.exists() && outputFile.length() > 0)
+                    if (isSuccess) {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            if (filterPreset != null) {
+                                val tempFiltered = File(context.cacheDir, "lumora_filtered_${System.currentTimeMillis()}.mp4")
+                                val processed = videoFilterProcessor.processVideo(
+                                    inputFile = outputFile,
+                                    outputFile = tempFiltered,
+                                    preset = filterPreset,
+                                    filterIntensity = filterIntensity,
+                                    glowIntensity = glowIntensity
+                                )
+                                if (processed && tempFiltered.exists() && tempFiltered.length() > 0) {
+                                    tempFiltered.copyTo(outputFile, overwrite = true)
+                                    tempFiltered.delete()
+                                }
+                            }
+                            saveVideoToMediaStore(outputFile)
+                            withContext(Dispatchers.Main) {
+                                onVideoSaved(outputFile)
+                            }
+                        }
                     } else {
                         activeRecording?.close()
                         activeRecording = null
-                        if (outputFile.exists() && outputFile.length() > 0) {
-                            saveVideoToMediaStore(outputFile)
-                            onVideoSaved(outputFile)
-                        } else {
-                            val cause = event.cause
-                            onError(cause as? Exception ?: RuntimeException("Video recording finalized with error code: ${event.error}"))
-                        }
+                        val cause = event.cause
+                        onError(cause as? Exception ?: RuntimeException("Video recording finalized with error code: ${event.error}"))
                     }
                 }
             }

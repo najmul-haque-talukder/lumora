@@ -27,6 +27,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import com.example.lumora.core.export.ImageExporter
+import com.example.lumora.core.filmframe.FilmBorderRenderer
 import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,6 +40,7 @@ class CameraViewModelTest {
     private lateinit var fakeUserPreferencesRepository: FakeUserPreferencesRepository
     private lateinit var filterEngine: FilterEngine
     private lateinit var dateStampRenderer: DateStampRenderer
+    private lateinit var imageExporter: ImageExporter
     private lateinit var viewModel: CameraViewModel
 
     private class TestContext : ContextWrapper(null) {
@@ -56,13 +59,15 @@ class CameraViewModelTest {
         fakeUserPreferencesRepository = FakeUserPreferencesRepository()
         filterEngine = FilterEngine()
         dateStampRenderer = DateStampRenderer()
+        imageExporter = ImageExporter(fakeContext, filterEngine, FilmBorderRenderer(), dateStampRenderer)
 
         viewModel = CameraViewModel(
             context = fakeContext,
             filterRepository = fakeFilterRepository,
             userPreferencesRepository = fakeUserPreferencesRepository,
             filterEngine = filterEngine,
-            dateStampRenderer = dateStampRenderer
+            dateStampRenderer = dateStampRenderer,
+            imageExporter = imageExporter
         )
     }
 
@@ -184,11 +189,26 @@ class CameraViewModelTest {
         viewModel.cycleAspectRatio()
         assertEquals(AspectRatioOption.RATIO_16_9, viewModel.uiState.value.aspectRatio)
         viewModel.cycleAspectRatio()
+        assertEquals(AspectRatioOption.RATIO_2_39_1, viewModel.uiState.value.aspectRatio)
+        viewModel.cycleAspectRatio()
         assertEquals(AspectRatioOption.RATIO_1_1, viewModel.uiState.value.aspectRatio)
         viewModel.cycleAspectRatio()
         assertEquals(AspectRatioOption.RATIO_FULL, viewModel.uiState.value.aspectRatio)
         viewModel.cycleAspectRatio()
         assertEquals(AspectRatioOption.RATIO_4_3, viewModel.uiState.value.aspectRatio)
+    }
+
+    @Test
+    fun cycleVideoFrameRate_cyclesFrameRatesSequentially() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(com.example.lumora.data.model.VideoFrameRate.FPS_24, viewModel.uiState.value.videoFrameRate)
+        viewModel.cycleVideoFrameRate()
+        assertEquals(com.example.lumora.data.model.VideoFrameRate.FPS_30, viewModel.uiState.value.videoFrameRate)
+        viewModel.cycleVideoFrameRate()
+        assertEquals(com.example.lumora.data.model.VideoFrameRate.FPS_60, viewModel.uiState.value.videoFrameRate)
+        viewModel.cycleVideoFrameRate()
+        assertEquals(com.example.lumora.data.model.VideoFrameRate.FPS_24, viewModel.uiState.value.videoFrameRate)
     }
 
     @Test
@@ -239,5 +259,15 @@ class CameraViewModelTest {
         override suspend fun setSaveEdited(save: Boolean) {}
         override suspend fun setExportQuality(quality: com.example.lumora.data.model.ExportQuality) {}
         override suspend fun setThemePreference(theme: com.example.lumora.data.model.ThemePreference) {}
+
+        override suspend fun toggleFavoriteFilter(filterId: Int) {
+            val updated = prefsFlow.value.favoriteFilterIds.toMutableSet()
+            if (updated.contains(filterId)) {
+                updated.remove(filterId)
+            } else {
+                updated.add(filterId)
+            }
+            prefsFlow.value = prefsFlow.value.copy(favoriteFilterIds = updated)
+        }
     }
 }

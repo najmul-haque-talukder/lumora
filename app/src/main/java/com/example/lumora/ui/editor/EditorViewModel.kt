@@ -42,9 +42,12 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.max
 
+import com.example.lumora.data.repository.UserPreferencesRepository
+
 enum class EditorTab {
     FILTERS,
     ADJUST,
+    CINEMATIC,
     BORDERS,
     DATE_STAMP,
     CROP
@@ -59,6 +62,7 @@ data class EditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val availableFilters: List<FilterPreset> = FilterCatalog.filters,
+    val favoriteFilterIds: Set<Int> = setOf(23, 17, 1),
     val customPresets: List<CustomPresetEntity> = emptyList(),
     val availableBorders: List<FilmBorder> = FilmBorderCatalog.borders,
     val selectedTab: EditorTab = EditorTab.FILTERS,
@@ -75,6 +79,7 @@ class EditorViewModel @Inject constructor(
     private val borderRepository: BorderRepository,
     private val customPresetRepository: CustomPresetRepository,
     private val editProjectRepository: EditProjectRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val filterEngine: FilterEngine,
     private val filmBorderRenderer: FilmBorderRenderer,
     private val dateStampRenderer: DateStampRenderer,
@@ -93,11 +98,22 @@ class EditorViewModel @Inject constructor(
     private var renderJob: Job? = null
 
     init {
-        // Observe custom presets
+        // Observe custom presets & preferences
         viewModelScope.launch {
             customPresetRepository.getAllPresets().collect { presets ->
                 _uiState.update { it.copy(customPresets = presets) }
             }
+        }
+        viewModelScope.launch {
+            userPreferencesRepository.userPreferences.collect { prefs ->
+                _uiState.update { it.copy(favoriteFilterIds = prefs.favoriteFilterIds) }
+            }
+        }
+    }
+
+    fun toggleFavoriteFilter(filterId: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.toggleFavoriteFilter(filterId)
         }
     }
 

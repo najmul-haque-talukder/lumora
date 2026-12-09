@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
@@ -52,6 +55,7 @@ import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.InvertColors
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LineWeight
+import androidx.compose.material.icons.outlined.MovieFilter
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Palette
@@ -436,6 +440,7 @@ fun EditorControlStudio(
     val tabs = listOf(
         EditorTab.FILTERS to ("Filters" to Icons.Outlined.Palette),
         EditorTab.ADJUST to ("Adjust" to Icons.Outlined.Tune),
+        EditorTab.CINEMATIC to ("Cinematic Studio" to Icons.Outlined.MovieFilter),
         EditorTab.BORDERS to ("Borders" to Icons.Outlined.CropOriginal),
         EditorTab.DATE_STAMP to ("Date Stamp" to Icons.Outlined.CalendarToday),
         EditorTab.CROP to ("Crop & Transform" to Icons.Outlined.Crop)
@@ -500,8 +505,10 @@ fun EditorControlStudio(
                     filters = uiState.availableFilters,
                     activeFilterId = uiState.document.filterId,
                     intensity = uiState.document.filterIntensity,
+                    favoriteFilterIds = uiState.favoriteFilterIds,
                     accentColor = accentColor,
                     onSelectFilter = { viewModel.selectFilter(it.id) },
+                    onToggleFavorite = { viewModel.toggleFavoriteFilter(it) },
                     onIntensityChange = { viewModel.setFilterIntensity(it) }
                 )
 
@@ -510,6 +517,16 @@ fun EditorControlStudio(
                     accentColor = accentColor,
                     onAdjustmentsChange = { viewModel.updateAdjustments(it) },
                     onSavePresetClick = { viewModel.showSavePresetDialog(true) }
+                )
+
+                EditorTab.CINEMATIC -> CinematicStudioTab(
+                    adjustments = uiState.document.adjustments,
+                    activeBorderId = uiState.document.borderId,
+                    cropAspectRatio = uiState.document.cropAspectRatio,
+                    accentColor = accentColor,
+                    onAdjustmentsChange = { viewModel.updateAdjustments(it) },
+                    onSelectBorder = { viewModel.selectBorder(it) },
+                    onSetCropAspectRatio = { viewModel.setCropAspectRatio(it) }
                 )
 
                 EditorTab.BORDERS -> BordersStudioTab(
@@ -544,59 +561,147 @@ fun FilterStudioTab(
     filters: List<FilterPreset>,
     activeFilterId: Int,
     intensity: Float,
+    favoriteFilterIds: Set<Int>,
     accentColor: Color,
     onSelectFilter: (FilterPreset) -> Unit,
+    onToggleFavorite: (Int) -> Unit,
     onIntensityChange: (Float) -> Unit
 ) {
+    var selectedCategoryTab by remember { mutableStateOf("ALL") }
+
+    val displayedFilters = remember(filters, favoriteFilterIds, selectedCategoryTab) {
+        when (selectedCategoryTab) {
+            "FAVORITES" -> filters.filter { favoriteFilterIds.contains(it.id) }
+            "CINEMATIC" -> filters.filter { it.category == com.example.lumora.data.model.FilterCategory.CINEMATIC }
+            "GLOW" -> filters.filter { it.category == com.example.lumora.data.model.FilterCategory.GLOW_DREAMY }
+            "RETRO" -> filters.filter { it.category == com.example.lumora.data.model.FilterCategory.RETRO_NOSTALGIA }
+            "WARM" -> filters.filter { it.category == com.example.lumora.data.model.FilterCategory.WARM_GOLDEN }
+            "ANALOG" -> filters.filter { it.category == com.example.lumora.data.model.FilterCategory.ANALOG_FILM }
+            "EDITORIAL" -> filters.filter { it.category == com.example.lumora.data.model.FilterCategory.MODERN_EDITORIAL }
+            "CREATIVE" -> filters.filter { it.category == com.example.lumora.data.model.FilterCategory.CREATIVE_EXPERIMENTAL }
+            else -> filters
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        // Horizontal Filters Scroll
+        // Category Pills
+        val categories = listOf(
+            "ALL" to "All",
+            "FAVORITES" to "Favorites ❤️",
+            "CINEMATIC" to "Cinematic",
+            "GLOW" to "Glow",
+            "RETRO" to "Retro",
+            "WARM" to "Warm",
+            "ANALOG" to "Analog",
+            "EDITORIAL" to "Editorial",
+            "CREATIVE" to "Creative"
+        )
+
         LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(bottom = 6.dp)
         ) {
-            items(filters, key = { it.id }) { preset ->
-                val isSelected = preset.id == activeFilterId
-                Column(
+            items(categories) { (key, label) ->
+                val isSelected = selectedCategoryTab == key
+                Box(
                     modifier = Modifier
-                        .width(72.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSelected) accentColor.copy(alpha = 0.2f) else Color(0xFF202020))
-                        .border(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) accentColor else Color.White.copy(alpha = 0.1f),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .clickable { onSelectFilter(preset) }
-                        .padding(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) accentColor else Color.White.copy(alpha = 0.1f))
+                        .clickable { selectedCategoryTab = key }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(getCategoryColor(preset.category)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Outlined.Check,
-                                contentDescription = "Selected",
-                                tint = Color.White
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = preset.name,
-                        color = Color(0xFFF4F0E8),
+                        text = label,
+                        color = if (isSelected) Color.Black else Color.White.copy(alpha = 0.85f),
                         fontFamily = IbmPlexSansCondensed,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
+                }
+            }
+        }
+
+        // Horizontal Filters Scroll
+        if (displayedFilters.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No favorite filters yet. Tap ❤️ to add!",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontFamily = IbmPlexSansCondensed,
+                    fontSize = 12.sp
+                )
+            }
+        } else {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(displayedFilters, key = { it.id }) { preset ->
+                    val isSelected = preset.id == activeFilterId
+                    val isFav = favoriteFilterIds.contains(preset.id)
+                    Column(
+                        modifier = Modifier
+                            .width(72.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isSelected) accentColor.copy(alpha = 0.2f) else Color(0xFF202020))
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) accentColor else Color.White.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onSelectFilter(preset) }
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(getCategoryColor(preset.category)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .clickable { onToggleFavorite(preset.id) }
+                                    .padding(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = "Favorite",
+                                    tint = if (isFav) Color.Red else Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = preset.name,
+                            color = Color(0xFFF4F0E8),
+                            fontFamily = IbmPlexSansCondensed,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -634,6 +739,185 @@ fun FilterStudioTab(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
+        }
+    }
+}
+
+@Composable
+fun CinematicStudioTab(
+    adjustments: AdjustmentParameters,
+    activeBorderId: Int?,
+    cropAspectRatio: Float?,
+    accentColor: Color,
+    onAdjustmentsChange: (AdjustmentParameters) -> Unit,
+    onSelectBorder: (Int?) -> Unit,
+    onSetCropAspectRatio: (Float?) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+    ) {
+        Text(
+            text = "CINEMATIC ANAMORPHIC STUDIO",
+            color = Color(0xFF888888),
+            fontFamily = IbmPlexSansCondensed,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // 1. Anamorphic Lens Flare Control
+        AdjustmentSliderItem(
+            label = "Anamorphic Flare",
+            value = adjustments.anamorphicFlare,
+            range = 0f..1f,
+            accentColor = accentColor,
+            icon = Icons.Outlined.Flare,
+            defaultValue = 0f
+        ) {
+            onAdjustmentsChange(adjustments.copy(anamorphicFlare = it))
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // 2. Split Toning Controls (Shadows / Highlights Tint)
+        Text(
+            text = "SPLIT TONING TINT",
+            color = Color(0xFF888888),
+            fontFamily = IbmPlexSansCondensed,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        AdjustmentSliderItem(
+            label = "Shadows Tint",
+            value = adjustments.tint,
+            range = -1f..1f,
+            accentColor = accentColor,
+            icon = Icons.Outlined.WbCloudy,
+            defaultValue = 0f
+        ) {
+            onAdjustmentsChange(adjustments.copy(tint = it))
+        }
+
+        AdjustmentSliderItem(
+            label = "Highlights Tint",
+            value = adjustments.temperature,
+            range = -1f..1f,
+            accentColor = accentColor,
+            icon = Icons.Outlined.Highlight,
+            defaultValue = 0f
+        ) {
+            onAdjustmentsChange(adjustments.copy(temperature = it))
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 3. Cinematic Letterbox Bars Toggle
+        val isLetterboxActive = activeBorderId == 8
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF202020))
+                .clickable { onSelectBorder(if (isLetterboxActive) null else 8) }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.MovieFilter,
+                    contentDescription = null,
+                    tint = if (isLetterboxActive) accentColor else Color(0xFF888888),
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "2.39:1 Cinema Letterbox Bars",
+                        color = Color.White,
+                        fontFamily = IbmPlexSansCondensed,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Authentic theatrical widescreen black bars",
+                        color = Color(0xFF888888),
+                        fontFamily = IbmPlexSansCondensed,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Switch(
+                checked = isLetterboxActive,
+                onCheckedChange = { isChecked -> onSelectBorder(if (isChecked) 8 else null) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = accentColor,
+                    checkedTrackColor = accentColor.copy(alpha = 0.4f)
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 4. Anamorphic Aspect Ratio Crop
+        Text(
+            text = "ANAMORPHIC ASPECT RATIO CROP",
+            color = Color(0xFF888888),
+            fontFamily = IbmPlexSansCondensed,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val cropOptions = listOf(
+            2.39f to "2.39:1 Anamorphic",
+            16f / 9f to "16:9 Widescreen",
+            4f / 3f to "4:3 Classic",
+            1f to "1:1 Square",
+            null to "Original"
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            cropOptions.forEach { (ratio, label) ->
+                val isSelected = if (ratio == null) {
+                    cropAspectRatio == null
+                } else {
+                    cropAspectRatio != null && Math.abs(cropAspectRatio - ratio) < 0.02f
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isSelected) accentColor.copy(alpha = 0.25f) else Color(0xFF202020))
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) accentColor else Color.White.copy(alpha = 0.1f),
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .clickable { onSetCropAspectRatio(ratio) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = label,
+                        color = if (isSelected) accentColor else Color(0xFFF4F0E8),
+                        fontFamily = IbmPlexSansCondensed,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
         }
     }
 }
@@ -723,6 +1007,9 @@ fun AdjustStudioTab(
         }
         AdjustmentSliderItem("Fade", adjustments.fade, 0f..1f, accentColor, icon = Icons.Outlined.Gradient, defaultValue = 0f) {
             onAdjustmentsChange(adjustments.copy(fade = it))
+        }
+        AdjustmentSliderItem("Glow", adjustments.glow, 0f..1f, accentColor, icon = Icons.Outlined.AutoAwesome, defaultValue = 0f) {
+            onAdjustmentsChange(adjustments.copy(glow = it))
         }
         AdjustmentSliderItem("Bloom", adjustments.bloom, 0f..1f, accentColor, icon = Icons.Outlined.AutoAwesome, defaultValue = 0f) {
             onAdjustmentsChange(adjustments.copy(bloom = it))

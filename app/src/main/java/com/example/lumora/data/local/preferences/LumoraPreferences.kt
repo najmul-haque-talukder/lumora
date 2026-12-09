@@ -17,6 +17,8 @@ import com.example.lumora.data.model.TimerOption
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "lumora_preferences")
 
 data class UserPreferences(
@@ -28,7 +30,8 @@ data class UserPreferences(
     val saveOriginal: Boolean = true,
     val saveEdited: Boolean = true,
     val exportQuality: ExportQuality = ExportQuality.VERY_HIGH,
-    val themePreference: ThemePreference = ThemePreference.SYSTEM
+    val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val favoriteFilterIds: Set<Int> = setOf(23, 17, 1)
 )
 
 class LumoraPreferences(private val dataStore: DataStore<Preferences>) {
@@ -43,9 +46,13 @@ class LumoraPreferences(private val dataStore: DataStore<Preferences>) {
         val SAVE_EDITED = booleanPreferencesKey("save_edited")
         val EXPORT_QUALITY = stringPreferencesKey("export_quality")
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
+        val FAVORITE_FILTER_IDS = stringSetPreferencesKey("favorite_filter_ids")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = dataStore.data.map { preferences ->
+        val rawFavs = preferences[Keys.FAVORITE_FILTER_IDS]
+        val favSet = rawFavs?.mapNotNull { it.toIntOrNull() }?.toSet() ?: setOf(23, 17, 1)
+
         UserPreferences(
             flashMode = preferences[Keys.FLASH_MODE]?.let { runCatching { FlashMode.valueOf(it) }.getOrNull() }
                 ?: FlashMode.OFF,
@@ -61,7 +68,8 @@ class LumoraPreferences(private val dataStore: DataStore<Preferences>) {
             exportQuality = preferences[Keys.EXPORT_QUALITY]?.let { runCatching { ExportQuality.valueOf(it) }.getOrNull() }
                 ?: ExportQuality.VERY_HIGH,
             themePreference = preferences[Keys.THEME_PREFERENCE]?.let { runCatching { ThemePreference.valueOf(it) }.getOrNull() }
-                ?: ThemePreference.SYSTEM
+                ?: ThemePreference.SYSTEM,
+            favoriteFilterIds = favSet
         )
     }
 
@@ -116,6 +124,19 @@ class LumoraPreferences(private val dataStore: DataStore<Preferences>) {
     suspend fun setThemePreference(theme: ThemePreference) {
         dataStore.edit { preferences ->
             preferences[Keys.THEME_PREFERENCE] = theme.name
+        }
+    }
+
+    suspend fun toggleFavoriteFilter(filterId: Int) {
+        dataStore.edit { preferences ->
+            val current = preferences[Keys.FAVORITE_FILTER_IDS]?.toMutableSet() ?: mutableSetOf("23", "17", "1")
+            val idStr = filterId.toString()
+            if (current.contains(idStr)) {
+                current.remove(idStr)
+            } else {
+                current.add(idStr)
+            }
+            preferences[Keys.FAVORITE_FILTER_IDS] = current
         }
     }
 }

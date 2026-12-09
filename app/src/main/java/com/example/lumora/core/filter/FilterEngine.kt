@@ -46,6 +46,7 @@ class FilterEngine @Inject constructor() {
             uniform float lightLeak;
             uniform float chromaticAberration;
             uniform float softFocus;
+            uniform float anamorphicFlare;
             uniform float intensity;
 
             float rand(float2 co) {
@@ -140,6 +141,24 @@ class FilterEngine @Inject constructor() {
                     c += leakColor;
                 }
 
+                // Anamorphic Lens Flare (Horizontal Blue/Amber Streak Flare)
+                if (anamorphicFlare > 0.001) {
+                    float flareAmt = anamorphicFlare * effIntensity;
+                    float flareVal = 0.0;
+                    for (float i = -4.0; i <= 4.0; i += 1.0) {
+                        if (i == 0.0) continue;
+                        float2 sampleUV = uv + float2(i * 0.02 * flareAmt, 0.0);
+                        half4 sCol = image.eval(sampleUV * resolution);
+                        float sLuma = dot(sCol.rgb, half3(0.2126, 0.7152, 0.0722));
+                        float sHl = smoothstep(0.60, 0.95, sLuma);
+                        float falloff = 1.0 - abs(i) / 5.0;
+                        flareVal += sHl * falloff;
+                    }
+                    flareVal *= 0.22 * flareAmt;
+                    half3 streakColor = half3(0.25, 0.65, 1.0) * flareVal;
+                    c += streakColor;
+                }
+
                 // Vignette
                 if (vignette > 0.001) {
                     float dist = length(uv - float2(0.5, 0.5)) * 1.414;
@@ -167,26 +186,27 @@ class FilterEngine @Inject constructor() {
     fun calculateBlendedParameters(params: AdjustmentParameters, intensity: Float): AdjustmentParameters {
         val clamped = intensity.coerceIn(0f, 1f)
         return AdjustmentParameters(
-            exposure = params.exposure * clamped,
-            brightness = params.brightness * clamped,
-            contrast = params.contrast * clamped,
-            saturation = params.saturation * clamped,
-            vibrance = params.vibrance * clamped,
-            temperature = params.temperature * clamped,
-            tint = params.tint * clamped,
-            highlights = params.highlights * clamped,
-            shadows = params.shadows * clamped,
-            whites = params.whites * clamped,
-            blacks = params.blacks * clamped,
-            grain = params.grain * clamped,
-            fade = params.fade * clamped,
-            vignette = params.vignette * clamped,
-            glow = params.glow * clamped,
-            bloom = params.bloom * clamped,
-            halation = params.halation * clamped,
-            lightLeak = params.lightLeak * clamped,
-            chromaticAberration = params.chromaticAberration * clamped,
-            softFocus = params.softFocus * clamped,
+            exposure = (params.exposure * clamped).coerceIn(-4f, 4f),
+            brightness = (params.brightness * clamped).coerceIn(-2f, 2f),
+            contrast = (params.contrast * clamped).coerceIn(-2f, 2f),
+            saturation = (params.saturation * clamped).coerceIn(-2f, 5f),
+            vibrance = (params.vibrance * clamped).coerceIn(-2f, 5f),
+            temperature = (params.temperature * clamped).coerceIn(-2f, 2f),
+            tint = (params.tint * clamped).coerceIn(-2f, 2f),
+            highlights = (params.highlights * clamped).coerceIn(-2f, 2f),
+            shadows = (params.shadows * clamped).coerceIn(-2f, 2f),
+            whites = (params.whites * clamped).coerceIn(-2f, 2f),
+            blacks = (params.blacks * clamped).coerceIn(-2f, 2f),
+            grain = (params.grain * clamped).coerceIn(0f, 2f),
+            fade = (params.fade * clamped).coerceIn(0f, 2f),
+            vignette = (params.vignette * clamped).coerceIn(0f, 2f),
+            glow = (params.glow * clamped).coerceIn(0f, 2f),
+            bloom = (params.bloom * clamped).coerceIn(0f, 2f),
+            halation = (params.halation * clamped).coerceIn(0f, 2f),
+            lightLeak = (params.lightLeak * clamped).coerceIn(0f, 2f),
+            chromaticAberration = (params.chromaticAberration * clamped).coerceIn(0f, 2f),
+            softFocus = (params.softFocus * clamped).coerceIn(0f, 2f),
+            anamorphicFlare = (params.anamorphicFlare * clamped).coerceIn(0f, 2f),
             lutName = params.lutName
         )
     }
@@ -199,25 +219,51 @@ class FilterEngine @Inject constructor() {
     }
 
     /**
+     * Applies filter preset with additional manual glow intensity layered on top.
+     */
+    fun applyFilterWithGlow(
+        srcBitmap: Bitmap,
+        preset: FilterPreset,
+        intensity: Float = 1.0f,
+        glowIntensity: Float = 0.0f
+    ): Bitmap {
+        val filtered = applyFilter(srcBitmap, preset, intensity)
+        return if (glowIntensity > 0.001f) {
+            applyAdjustments(filtered, AdjustmentParameters(glow = glowIntensity), 1.0f)
+        } else {
+            filtered
+        }
+    }
+
+    /**
      * Applies full set of adjustment parameters to a Bitmap.
+     * Guarantees output bitmap has valid pixels with alpha = 255.
      */
     fun applyAdjustments(srcBitmap: Bitmap, params: AdjustmentParameters, intensity: Float = 1.0f): Bitmap {
+        if (srcBitmap.isRecycled || srcBitmap.width <= 0 || srcBitmap.height <= 0) {
+            return srcBitmap
+        }
+
         val effIntensity = intensity.coerceIn(0f, 1f)
-        if (effIntensity <= 0f) return srcBitmap.copy(srcBitmap.config ?: Bitmap.Config.ARGB_8888, true)
+        if (effIntensity <= 0f) {
+            val copy = srcBitmap.copy(Bitmap.Config.ARGB_8888, true)
+            copy.setHasAlpha(true)
+            ensureOpaqueAlpha(copy)
+            return copy
+        }
 
         val width = srcBitmap.width
         val height = srcBitmap.height
         val outputBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(outputBitmap)
-
-        // Draw base image first
-        canvas.drawBitmap(srcBitmap, 0f, 0f, null)
+        outputBitmap.setHasAlpha(true)
 
         val blendedParams = calculateBlendedParameters(params, effIntensity)
 
         // Build ColorMatrix for color adjustments
         val colorMatrix = createColorMatrix(blendedParams)
         val filteredBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        filteredBitmap.setHasAlpha(true)
+
         val filteredCanvas = Canvas(filteredBitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(colorMatrix)
@@ -227,7 +273,7 @@ class FilterEngine @Inject constructor() {
         // Apply Vignette overlay on filtered canvas
         if (blendedParams.vignette > 0.001f) {
             val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                val radius = max(width, height) * 0.75f
+                val radius = maxOf(max(width, height) * 0.75f, 1f)
                 shader = RadialGradient(
                     width / 2f, height / 2f, radius,
                     intArrayOf(Color.TRANSPARENT, Color.BLACK),
@@ -327,75 +373,186 @@ class FilterEngine @Inject constructor() {
             filteredCanvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), leakPaint)
         }
 
+        // Apply Anamorphic Lens Flare (Horizontal Blue/Amber Streak Flare) overlay
+        if (blendedParams.anamorphicFlare > 0.001f) {
+            val flareIntensity = blendedParams.anamorphicFlare
+            val scaleW = max(1, width / 60)
+            val scaleH = max(1, height / 120)
+            val flareBitmap = Bitmap.createScaledBitmap(filteredBitmap, scaleW, scaleH, true)
+
+            val flareCanvas = Canvas(flareBitmap)
+            val highlightThresholdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+                    0.3f, 0f, 0f, 0f, -80f,
+                    0.6f, 0.7f, 0f, 0f, -70f,
+                    0.2f, 0.8f, 1.6f, 0f, -50f,
+                    0f, 0f, 0f, 1f, 0f
+                )))
+            }
+            flareCanvas.drawBitmap(flareBitmap, 0f, 0f, highlightThresholdPaint)
+
+            val stretchedBitmap = Bitmap.createScaledBitmap(flareBitmap, width, max(1, height / 8), true)
+
+            val flareOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+                alpha = (flareIntensity * 240).toInt().coerceIn(0, 255)
+            }
+
+            filteredCanvas.drawBitmap(stretchedBitmap, null, android.graphics.Rect(0, 0, width, height), flareOverlayPaint)
+
+            stretchedBitmap.recycle()
+            flareBitmap.recycle()
+        }
+
         // Apply Film Grain noise overlay
         if (blendedParams.grain > 0.001f) {
             applyGrainOverlay(filteredCanvas, width, height, blendedParams.grain)
         }
 
-        // Blend filtered result onto output bitmap using requested intensity alpha
-        val blendPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            alpha = (effIntensity * 255).toInt().coerceIn(0, 255)
-        }
-        canvas.drawBitmap(filteredBitmap, 0f, 0f, blendPaint)
+        // Draw final filtered image onto outputBitmap
+        val outputCanvas = Canvas(outputBitmap)
+        outputCanvas.drawBitmap(filteredBitmap, 0f, 0f, null)
         filteredBitmap.recycle()
+
+        // Ensure output bitmap has full opacity alpha (255) for all pixels
+        ensureOpaqueAlpha(outputBitmap)
 
         return outputBitmap
     }
 
+    private fun ensureOpaqueAlpha(bitmap: Bitmap) {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        var modified = false
+        for (i in pixels.indices) {
+            val alpha = (pixels[i] ushr 24) and 0xFF
+            if (alpha < 255) {
+                pixels[i] = (pixels[i] and 0x00FFFFFF) or (0xFF shl 24)
+                modified = true
+            }
+        }
+        if (modified) {
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        }
+    }
+
     /**
-     * Constructs android.graphics.ColorMatrix for color transformation parameters.
+     * Constructs a 20-element FloatArray ColorMatrix for color transformation parameters.
+     * Guarantees that the alpha row (row 4, indices 15..19) is strictly [0f, 0f, 0f, 1f, 0f]
+     * so that the image alpha (index 18) is NEVER zeroed out or corrupted!
      */
-    fun createColorMatrix(params: AdjustmentParameters): ColorMatrix {
-        val matrix = ColorMatrix()
+    fun createColorMatrixArray(params: AdjustmentParameters): FloatArray {
+        // Sanitize float parameters against NaN or Infinity
+        val safeExp = if (params.exposure.isNaN() || params.exposure.isInfinite()) 0f else params.exposure.coerceIn(-4f, 4f)
+        val safeBri = if (params.brightness.isNaN() || params.brightness.isInfinite()) 0f else params.brightness.coerceIn(-2f, 2f)
+        val safeCon = if (params.contrast.isNaN() || params.contrast.isInfinite()) 0f else params.contrast.coerceIn(-2f, 2f)
+        val safeSat = if (params.saturation.isNaN() || params.saturation.isInfinite()) 0f else params.saturation.coerceIn(-2f, 5f)
+        val safeVib = if (params.vibrance.isNaN() || params.vibrance.isInfinite()) 0f else params.vibrance.coerceIn(-2f, 5f)
+        val safeTemp = if (params.temperature.isNaN() || params.temperature.isInfinite()) 0f else params.temperature.coerceIn(-2f, 2f)
+        val safeTint = if (params.tint.isNaN() || params.tint.isInfinite()) 0f else params.tint.coerceIn(-2f, 2f)
+        val safeHl = if (params.highlights.isNaN() || params.highlights.isInfinite()) 0f else params.highlights.coerceIn(-2f, 2f)
+        val safeSh = if (params.shadows.isNaN() || params.shadows.isInfinite()) 0f else params.shadows.coerceIn(-2f, 2f)
+        val safeFade = if (params.fade.isNaN() || params.fade.isInfinite()) 0f else params.fade.coerceIn(0f, 2f)
+        val safeBlacks = if (params.blacks.isNaN() || params.blacks.isInfinite()) 0f else params.blacks.coerceIn(-2f, 2f)
 
-        // 1. Saturation & Vibrance
-        val sat = 1.0f + params.saturation + (params.vibrance * 0.4f)
-        matrix.setSaturation(sat.coerceAtLeast(0f))
+        // 1. Saturation & Vibrance Matrix
+        val sat = (1.0f + safeSat + (safeVib * 0.4f)).coerceIn(0f, 10f)
+        val invSat = 1.0f - sat
+        val rLum = 0.213f * invSat
+        val gLum = 0.715f * invSat
+        val bLum = 0.072f * invSat
 
-        // 2. Contrast & Brightness / Exposure
-        val contrastScale = 1.0f + params.contrast
-        val expShift = (Math.pow(2.0, params.exposure.toDouble()) - 1.0).toFloat() * 100f
-        val brightnessShift = (params.brightness * 128f) + expShift
-        val fadeOffset = (params.fade * 30f) + (params.blacks * 25f)
+        var currentMatrix = floatArrayOf(
+            rLum + sat, gLum, bLum, 0f, 0f,
+            rLum, gLum + sat, bLum, 0f, 0f,
+            rLum, gLum, bLum + sat, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+
+        // 2. Contrast & Brightness / Exposure Matrix
+        val contrastScale = (1.0f + safeCon).coerceIn(0f, 10f)
+        val expShift = (Math.pow(2.0, safeExp.toDouble()) - 1.0).toFloat() * 100f
+        val safeExpShift = if (expShift.isNaN() || expShift.isInfinite()) 0f else expShift
+        val brightnessShift = (safeBri * 128f) + safeExpShift
+        val fadeOffset = (safeFade * 30f) + (safeBlacks * 25f)
         val contrastOffset = (1.0f - contrastScale) * 128f + brightnessShift + fadeOffset
 
-        val cmContrast = ColorMatrix(floatArrayOf(
+        val cmContrast = floatArrayOf(
             contrastScale, 0f, 0f, 0f, contrastOffset,
             0f, contrastScale, 0f, 0f, contrastOffset,
             0f, 0f, contrastScale, 0f, contrastOffset,
             0f, 0f, 0f, 1f, 0f
-        ))
-        matrix.postConcat(cmContrast)
+        )
+        currentMatrix = multiplyColorMatrices(cmContrast, currentMatrix)
 
-        // 3. Temperature & Tint
-        val tempShiftR = params.temperature * 35f
-        val tempShiftB = -params.temperature * 35f
-        val tintShiftG = -params.tint * 30f
-        val tintShiftR = params.tint * 15f
-        val tintShiftB = params.tint * 15f
+        // 3. Temperature & Tint Matrix
+        val tempShiftR = safeTemp * 35f
+        val tempShiftB = -safeTemp * 35f
+        val tintShiftG = -safeTint * 30f
+        val tintShiftR = safeTint * 15f
+        val tintShiftB = safeTint * 15f
 
-        val cmTempTint = ColorMatrix(floatArrayOf(
+        val cmTempTint = floatArrayOf(
             1f, 0f, 0f, 0f, tempShiftR + tintShiftR,
             0f, 1f, 0f, 0f, tintShiftG,
             0f, 0f, 1f, 0f, tempShiftB + tintShiftB,
             0f, 0f, 0f, 1f, 0f
-        ))
-        matrix.postConcat(cmTempTint)
+        )
+        currentMatrix = multiplyColorMatrices(cmTempTint, currentMatrix)
 
-        // 4. Highlights & Shadows
-        val hlShift = params.highlights * 20f
-        val shShift = params.shadows * 20f
+        // 4. Highlights & Shadows Matrix
+        val hlShift = safeHl * 20f
+        val shShift = safeSh * 20f
         if (hlShift != 0f || shShift != 0f) {
-            val cmHlSh = ColorMatrix(floatArrayOf(
+            val cmHlSh = floatArrayOf(
                 1f, 0f, 0f, 0f, hlShift + shShift,
                 0f, 1f, 0f, 0f, hlShift + shShift,
                 0f, 0f, 1f, 0f, hlShift + shShift,
                 0f, 0f, 0f, 1f, 0f
-            ))
-            matrix.postConcat(cmHlSh)
+            )
+            currentMatrix = multiplyColorMatrices(cmHlSh, currentMatrix)
         }
 
-        return matrix
+        // 5. Sanitize final float array values against NaN/Infinity and strictly enforce alpha row [0, 0, 0, 1, 0]
+        for (i in currentMatrix.indices) {
+            if (currentMatrix[i].isNaN() || currentMatrix[i].isInfinite()) {
+                currentMatrix[i] = if (i == 18) 1.0f else 0.0f
+            }
+        }
+
+        // ALWAYS strictly force alpha row (indices 15..19) to [0f, 0f, 0f, 1f, 0f]
+        currentMatrix[15] = 0f
+        currentMatrix[16] = 0f
+        currentMatrix[17] = 0f
+        currentMatrix[18] = 1.0f // Row 4, Col 4 (Alpha multiplier) MUST ALWAYS BE 1.0f!
+        currentMatrix[19] = 0f
+
+        return currentMatrix
+    }
+
+    fun createColorMatrix(params: AdjustmentParameters): ColorMatrix {
+        return ColorMatrix(createColorMatrixArray(params))
+    }
+
+    private fun multiplyColorMatrices(a: FloatArray, b: FloatArray): FloatArray {
+        val result = FloatArray(20)
+        for (y in 0..3) {
+            val y5 = y * 5
+            for (x in 0..3) {
+                result[y5 + x] = a[y5 + 0] * b[0 + x] +
+                                 a[y5 + 1] * b[5 + x] +
+                                 a[y5 + 2] * b[10 + x] +
+                                 a[y5 + 3] * b[15 + x]
+            }
+            result[y5 + 4] = a[y5 + 0] * b[4] +
+                             a[y5 + 1] * b[9] +
+                             a[y5 + 2] * b[14] +
+                             a[y5 + 3] * b[19] +
+                             a[y5 + 4]
+        }
+        return result
     }
 
     private fun applyGrainOverlay(canvas: Canvas, width: Int, height: Int, grainAmount: Float) {
@@ -423,8 +580,12 @@ class FilterEngine @Inject constructor() {
         grainBitmap.recycle()
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private var cachedRuntimeShader: android.graphics.RuntimeShader? = null
+
     /**
      * Android 13+ (API 33+) AGSL RenderEffect builder helper for Compose live preview.
+     * Caches RuntimeShader instance to prevent re-compiling AGSL shader code on every frame.
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun createAgslRenderEffect(
@@ -433,7 +594,9 @@ class FilterEngine @Inject constructor() {
         width: Float,
         height: Float
     ): android.graphics.RenderEffect {
-        val shader = android.graphics.RuntimeShader(AGSL_SHADER_CODE)
+        val shader = cachedRuntimeShader ?: android.graphics.RuntimeShader(AGSL_SHADER_CODE).also {
+            cachedRuntimeShader = it
+        }
         shader.setFloatUniform("resolution", width, height)
         shader.setFloatUniform("exposure", params.exposure)
         shader.setFloatUniform("brightness", params.brightness)
@@ -454,6 +617,7 @@ class FilterEngine @Inject constructor() {
         shader.setFloatUniform("lightLeak", params.lightLeak)
         shader.setFloatUniform("chromaticAberration", params.chromaticAberration)
         shader.setFloatUniform("softFocus", params.softFocus)
+        shader.setFloatUniform("anamorphicFlare", params.anamorphicFlare)
         shader.setFloatUniform("intensity", intensity.coerceIn(0f, 1f))
 
         return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "image")

@@ -11,8 +11,16 @@ enum class FlashMode {
 enum class AspectRatioOption(val ratio: Float, val label: String) {
     RATIO_4_3(4f / 3f, "4:3"),
     RATIO_16_9(16f / 9f, "16:9"),
+    RATIO_2_39_1(2.39f, "2.39:1 Widescreen"),
     RATIO_1_1(1f, "1:1"),
     RATIO_FULL(0f, "Full") // 0f indicates screen ratio
+}
+
+@Serializable
+enum class VideoFrameRate(val fps: Int, val label: String) {
+    FPS_24(24, "24 FPS"),
+    FPS_30(30, "30 FPS"),
+    FPS_60(60, "60 FPS")
 }
 
 @Serializable
