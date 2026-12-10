@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.hardware.camera2.CaptureRequest
+import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -25,6 +27,7 @@ import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -162,15 +165,28 @@ class CameraManager @Inject constructor(
             else -> AspectRatio.RATIO_4_3
         }
 
-        // Preview setup with Video / Preview Stabilization support via Camera2Interop
+        // Preview setup with Video / Preview Stabilization support via CameraX and Camera2Interop
         val previewBuilder = Preview.Builder()
             .setTargetAspectRatio(targetAspectRatio)
 
+        // CameraX high-level preview stabilization (if supported by CameraX API on runtime)
+        try {
+            val method = previewBuilder::class.java.getMethod("setPreviewStabilizationMode", Int::class.javaPrimitiveType)
+            method.invoke(previewBuilder, 1) // 1 = STABILIZATION_MODE_ON
+        } catch (_: Exception) {
+            // High-level method fallback to Camera2Interop below
+        }
+
         try {
             val previewExtender = Camera2Interop.Extender(previewBuilder)
+            val stabMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION
+            } else {
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            }
             previewExtender.setCaptureRequestOption(
                 CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                stabMode
             )
             previewExtender.setCaptureRequestOption(
                 CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
@@ -182,7 +198,7 @@ class CameraManager @Inject constructor(
                 fpsRange
             )
         } catch (e: Exception) {
-            Log.w("CameraManager", "Preview stabilization not supported on hardware", e)
+            Log.w("CameraManager", "Preview stabilization options not supported on hardware", e)
         }
 
         preview = previewBuilder
@@ -204,12 +220,21 @@ class CameraManager @Inject constructor(
         }
         imageCapture = imageCaptureBuilder.build()
 
-        // Video Capture setup with Video Stabilization support via Camera2Interop
+        // Video Capture setup with Video Stabilization support via CameraX and Camera2Interop
         val recorder = Recorder.Builder()
             .setQualitySelector(QualitySelector.from(Quality.HIGHEST, FallbackStrategy.higherQualityOrLowerThan(Quality.SD)))
             .build()
 
         val videoCaptureBuilder = VideoCapture.Builder(recorder)
+
+        // CameraX high-level video stabilization (if supported by CameraX API on runtime)
+        try {
+            val method = videoCaptureBuilder::class.java.getMethod("setVideoStabilizationMode", Int::class.javaPrimitiveType)
+            method.invoke(videoCaptureBuilder, 1) // 1 = STABILIZATION_MODE_ON
+        } catch (_: Exception) {
+            // High-level method fallback to Camera2Interop below
+        }
+
         try {
             val videoExtender = Camera2Interop.Extender(videoCaptureBuilder)
             videoExtender.setCaptureRequestOption(
@@ -226,7 +251,7 @@ class CameraManager @Inject constructor(
                 fpsRange
             )
         } catch (e: Exception) {
-            Log.w("CameraManager", "Video stabilization not supported on hardware", e)
+            Log.w("CameraManager", "Video stabilization options not supported on hardware", e)
         }
         videoCapture = videoCaptureBuilder.build()
 
@@ -365,7 +390,7 @@ class CameraManager @Inject constructor(
 
     /**
      * Starts video recording using CameraX VideoCapture and Recorder.
-     * Applies active filter color matrix / parameters to the output video file if filter is active.
+     * Output options configured with MediaStoreOutputOptions writing to Movies/LUMORA.
      */
     fun startRecording(
         outputFile: File,
@@ -381,8 +406,25 @@ class CameraManager @Inject constructor(
             return
         }
 
-        val fileOutputOptions = FileOutputOptions.Builder(outputFile).build()
-        var pendingRecording = vCapture.output.prepareRecording(context, fileOutputOptions)
+        val filename = "LUMORA_${System.currentTimeMillis()}.mp4"
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.DATE_ADDED, System.currentTimeMillis() / 1000)
+            put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/LUMORA")
+            }
+        }
+
+        val mediaStoreOutputOptions = MediaStoreOutputOptions.Builder(
+            context.contentResolver,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        )
+            .setContentValues(contentValues)
+            .build()
+
+        var pendingRecording = vCapture.output.prepareRecording(context, mediaStoreOutputOptions)
 
         if (!isAudioMuted && ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             try {
@@ -395,26 +437,76 @@ class CameraManager @Inject constructor(
         activeRecording = pendingRecording.start(ContextCompat.getMainExecutor(context)) { event ->
             when (event) {
                 is VideoRecordEvent.Finalize -> {
-                    val isSuccess = !event.hasError() || (outputFile.exists() && outputFile.length() > 0)
+                    val isSuccess = !event.hasError()
                     if (isSuccess) {
                         CoroutineScope(Dispatchers.IO).launch {
-                            if (filterPreset != null) {
+                            val outputUri = event.outputResults.outputUri
+                            var savedPath: String? = null
+                            if (outputUri != Uri.EMPTY) {
+                                try {
+                                    val projection = arrayOf(MediaStore.Video.Media.DATA)
+                                    val cursor = context.contentResolver.query(outputUri, projection, null, null, null)
+                                    cursor?.use {
+                                        if (it.moveToFirst()) {
+                                            val idx = it.getColumnIndex(MediaStore.Video.Media.DATA)
+                                            if (idx != -1) {
+                                                savedPath = it.getString(idx)
+                                            }
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    Log.w("CameraManager", "Could not query DATA column for uri $outputUri", e)
+                                }
+                            }
+
+                            val finalPath = savedPath ?: outputFile.absolutePath
+                            val savedFile = File(finalPath)
+
+                            if (filterPreset != null && savedFile.exists() && savedFile.length() > 0) {
                                 val tempFiltered = File(context.cacheDir, "lumora_filtered_${System.currentTimeMillis()}.mp4")
                                 val processed = videoFilterProcessor.processVideo(
-                                    inputFile = outputFile,
+                                    inputFile = savedFile,
                                     outputFile = tempFiltered,
                                     preset = filterPreset,
                                     filterIntensity = filterIntensity,
                                     glowIntensity = glowIntensity
                                 )
                                 if (processed && tempFiltered.exists() && tempFiltered.length() > 0) {
-                                    tempFiltered.copyTo(outputFile, overwrite = true)
+                                    var writtenToUri = false
+                                    if (outputUri != Uri.EMPTY) {
+                                        try {
+                                            context.contentResolver.openOutputStream(outputUri, "wt")?.use { out ->
+                                                tempFiltered.inputStream().use { input ->
+                                                    input.copyTo(out)
+                                                }
+                                                writtenToUri = true
+                                            }
+                                        } catch (e: Exception) {
+                                            Log.w("CameraManager", "Failed to write filtered video via ContentResolver openOutputStream", e)
+                                        }
+                                    }
+                                    if (!writtenToUri) {
+                                        try {
+                                            tempFiltered.copyTo(savedFile, overwrite = true)
+                                        } catch (e: Exception) {
+                                            Log.w("CameraManager", "Failed to copy filtered video to file path", e)
+                                        }
+                                    }
                                     tempFiltered.delete()
                                 }
                             }
-                            saveVideoToMediaStore(outputFile)
+
+                            // Scan file so it is immediately indexed by the native Gallery app
+                            MediaScannerConnection.scanFile(
+                                context,
+                                arrayOf(finalPath),
+                                arrayOf("video/mp4")
+                            ) { path, uri ->
+                                Log.d("CameraManager", "MediaScanner indexed video: $path -> $uri")
+                            }
+
                             withContext(Dispatchers.Main) {
-                                onVideoSaved(outputFile)
+                                onVideoSaved(savedFile)
                             }
                         }
                     } else {
@@ -437,40 +529,6 @@ class CameraManager @Inject constructor(
     }
 
     fun isRecording(): Boolean = activeRecording != null
-
-    private fun saveVideoToMediaStore(videoFile: File) {
-        try {
-            val resolver = context.contentResolver
-            val filename = "LUMORA_${System.currentTimeMillis()}.mp4"
-            val contentValues = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, filename)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.DATE_ADDED, System.currentTimeMillis() / 1000)
-                put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/LUMORA")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                }
-            }
-
-            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
-            if (uri != null) {
-                resolver.openOutputStream(uri)?.use { outputStream ->
-                    videoFile.inputStream().use { inputStream ->
-                        inputStream.copyTo(outputStream)
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    contentValues.clear()
-                    contentValues.put(MediaStore.Video.Media.IS_PENDING, 0)
-                    resolver.update(uri, contentValues, null, null)
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("CameraManager", "Failed to export video to MediaStore Movies/LUMORA", e)
-        }
-    }
 
     private fun imageProxyToBitmap(image: ImageProxy): Bitmap {
         val buffer = image.planes[0].buffer

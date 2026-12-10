@@ -85,6 +85,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.lumora.data.model.EditDocument
 import com.example.lumora.ui.theme.LumoraBorder
 import com.example.lumora.ui.theme.LumoraDarkBg
@@ -480,9 +481,18 @@ fun GalleryPhotoCard(
                 onLongClick = onPhotoLongClick
             )
     ) {
+        val context = LocalContext.current
+        val imageRequest = remember(photo.uri) {
+            ImageRequest.Builder(context)
+                .data(photo.uri)
+                .size(240, 240)
+                .crossfade(true)
+                .build()
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
-                model = photo.uri,
+                model = imageRequest,
                 contentDescription = photo.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

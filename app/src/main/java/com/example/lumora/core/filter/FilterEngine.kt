@@ -14,14 +14,60 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.example.lumora.data.model.AdjustmentParameters
+import com.example.lumora.data.model.FilterCatalog
 import com.example.lumora.data.model.FilterPreset
 import java.util.Random
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
 
 @Singleton
 class FilterEngine @Inject constructor() {
+
+    private val colorFilterCache = ConcurrentHashMap<String, ColorMatrixColorFilter>()
+
+    init {
+        precompileCatalogFilters()
+    }
+
+    /**
+     * Pre-compiles and caches ColorMatrixColorFilter instances for all signature catalog filters
+     * to eliminate runtime allocation latency during live preview and filtering.
+     */
+    fun precompileCatalogFilters() {
+        try {
+            FilterCatalog.filters.forEach { preset ->
+                getColorMatrixColorFilter(preset.parameters, 1.0f)
+            }
+        } catch (e: Exception) {
+            // Safe fallback during testing
+        }
+    }
+
+    private fun buildCacheKey(params: AdjustmentParameters, intensity: Float): String {
+        val roundedIntensity = (intensity * 100).toInt() / 100f
+        return "${params.hashCode()}_$roundedIntensity"
+    }
+
+    /**
+     * Retrieves a pre-compiled or cached ColorMatrixColorFilter instance for given parameters and intensity.
+     */
+    fun getColorMatrixColorFilter(params: AdjustmentParameters, intensity: Float = 1.0f): ColorMatrixColorFilter {
+        val effIntensity = intensity.coerceIn(0f, 1f)
+        val key = buildCacheKey(params, effIntensity)
+        return colorFilterCache.getOrPut(key) {
+            val blendedParams = calculateBlendedParameters(params, effIntensity)
+            ColorMatrixColorFilter(createColorMatrix(blendedParams))
+        }
+    }
+
+    /**
+     * Convenience method to get cached ColorMatrixColorFilter for a FilterPreset.
+     */
+    fun getColorMatrixColorFilter(preset: FilterPreset, intensity: Float = 1.0f): ColorMatrixColorFilter {
+        return getColorMatrixColorFilter(preset.parameters, intensity)
+    }
 
     companion object {
         const val AGSL_SHADER_CODE = """
@@ -259,14 +305,13 @@ class FilterEngine @Inject constructor() {
 
         val blendedParams = calculateBlendedParameters(params, effIntensity)
 
-        // Build ColorMatrix for color adjustments
-        val colorMatrix = createColorMatrix(blendedParams)
+        // Build ColorMatrix for color adjustments using pre-compiled cached filter
         val filteredBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         filteredBitmap.setHasAlpha(true)
 
         val filteredCanvas = Canvas(filteredBitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(colorMatrix)
+            colorFilter = getColorMatrixColorFilter(blendedParams, 1.0f)
         }
         filteredCanvas.drawBitmap(srcBitmap, 0f, 0f, paint)
 

@@ -357,7 +357,7 @@ fun CameraContent(
                     // Grid Overlay Layer
                     GridOverlay(gridType = uiState.gridOverlayType)
 
-                    // 24 FPS • 2.39:1 • STABILIZED Badge in Video Mode
+                    // 1080p • STABILIZED Badge overlay in VIDEO mode
                     if (uiState.cameraMode == CameraMode.VIDEO) {
                         Box(
                             modifier = Modifier
@@ -376,9 +376,8 @@ fun CameraContent(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                val ratioText = if (uiState.aspectRatio == AspectRatioOption.RATIO_2_39_1) "2.39:1" else uiState.aspectRatio.label
                                 Text(
-                                    text = "${uiState.videoFrameRate.label} • $ratioText • STABILIZED",
+                                    text = "1080p • ${uiState.videoFrameRate.label} • STABILIZED",
                                     color = Color.White,
                                     fontFamily = IbmPlexSansCondensed,
                                     fontSize = 11.sp,

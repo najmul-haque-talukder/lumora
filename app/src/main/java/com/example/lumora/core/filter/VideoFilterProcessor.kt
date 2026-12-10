@@ -1,12 +1,10 @@
 package com.example.lumora.core.filter
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -181,7 +179,7 @@ class VideoFilterProcessor @Inject constructor(
 
             val dstRect = Rect(0, 0, width, height)
 
-            fun drainEncoder(endOfStream: Boolean) {
+            fun drainEncoder(endOfStream: Boolean, currentPtsUs: Long) {
                 if (endOfStream) {
                     try {
                         encoder.signalEndOfInputStream()
@@ -205,6 +203,9 @@ class VideoFilterProcessor @Inject constructor(
                         if (encodedData != null && bufferInfo.size > 0 && isMuxerStarted) {
                             encodedData.position(bufferInfo.offset)
                             encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                bufferInfo.presentationTimeUs = currentPtsUs
+                            }
                             muxer.writeSampleData(muxerVideoTrack, encodedData, bufferInfo)
                         }
                         encoder.releaseOutputBuffer(encoderStatus, false)
@@ -217,11 +218,16 @@ class VideoFilterProcessor @Inject constructor(
 
             // 3. Render filtered frames onto encoder inputSurface
             var currentUs = 0L
-            val rotationMatrix = Matrix()
+            var frameIndex = 0L
 
             while (currentUs < durationUs) {
-                val frameBitmap = retriever.getFrameAtTime(currentUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                var frameBitmap = retriever.getFrameAtTime(currentUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                if (frameBitmap == null) {
+                    frameBitmap = retriever.getFrameAtTime(currentUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+
                 if (frameBitmap != null) {
+                    val targetPtsUs = frameIndex * frameIntervalUs
                     val canvas: Canvas? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         try {
                             inputSurface.lockHardwareCanvas()
@@ -234,15 +240,32 @@ class VideoFilterProcessor @Inject constructor(
 
                     if (canvas != null) {
                         try {
-                            if (rotation != 0) {
-                                rotationMatrix.reset()
-                                rotationMatrix.postRotate(rotation.toFloat(), frameBitmap.width / 2f, frameBitmap.height / 2f)
-                                val rotatedBmp = Bitmap.createBitmap(frameBitmap, 0, 0, frameBitmap.width, frameBitmap.height, rotationMatrix, true)
-                                val srcRect = Rect(0, 0, rotatedBmp.width, rotatedBmp.height)
-                                canvas.drawBitmap(rotatedBmp, srcRect, dstRect, filterPaint)
-                                if (rotatedBmp != frameBitmap) rotatedBmp.recycle()
+                            val bmpWidth = frameBitmap.width
+                            val bmpHeight = frameBitmap.height
+                            val srcRect = Rect(0, 0, bmpWidth, bmpHeight)
+
+                            if (bmpWidth == width && bmpHeight == height) {
+                                canvas.drawBitmap(frameBitmap, srcRect, dstRect, filterPaint)
+                            } else if (rotation != 0) {
+                                canvas.save()
+                                when (rotation) {
+                                    90 -> {
+                                        canvas.translate(width.toFloat(), 0f)
+                                        canvas.rotate(90f)
+                                    }
+                                    180 -> {
+                                        canvas.translate(width.toFloat(), height.toFloat())
+                                        canvas.rotate(180f)
+                                    }
+                                    270 -> {
+                                        canvas.translate(0f, height.toFloat())
+                                        canvas.rotate(270f)
+                                    }
+                                }
+                                val unrotatedDst = Rect(0, 0, bmpWidth, bmpHeight)
+                                canvas.drawBitmap(frameBitmap, srcRect, unrotatedDst, filterPaint)
+                                canvas.restore()
                             } else {
-                                val srcRect = Rect(0, 0, frameBitmap.width, frameBitmap.height)
                                 canvas.drawBitmap(frameBitmap, srcRect, dstRect, filterPaint)
                             }
 
@@ -259,12 +282,13 @@ class VideoFilterProcessor @Inject constructor(
                     }
                     frameBitmap.recycle()
 
-                    drainEncoder(endOfStream = false)
+                    drainEncoder(endOfStream = false, currentPtsUs = targetPtsUs)
+                    frameIndex++
                 }
                 currentUs += frameIntervalUs
             }
 
-            drainEncoder(endOfStream = true)
+            drainEncoder(endOfStream = true, currentPtsUs = frameIndex * frameIntervalUs)
 
             // 4. Mux audio track if present
             if (audioTrackIndex >= 0 && muxerAudioTrack >= 0 && isMuxerStarted) {

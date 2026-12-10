@@ -101,6 +101,54 @@ class CatalogTest {
     }
 
     @Test
+    fun filterCatalog_tealFiltersAtTop_IDs1to10() {
+        val expectedTealFilterNames = listOf(
+            "Teal & Orange",
+            "Teal & Warm Amber Story",
+            "Cyberpunk Teal",
+            "Teal & Sunset Gold",
+            "Hollywood Teal",
+            "Moody Green",
+            "Midnight Blue",
+            "Film Noir",
+            "Blue Hour",
+            "Blockbuster 35mm"
+        )
+
+        for (index in 0 until 10) {
+            val filter = FilterCatalog.filters[index]
+            assertEquals(index + 1, filter.id)
+            assertEquals("Filter at ID ${index + 1} must be ${expectedTealFilterNames[index]}", expectedTealFilterNames[index], filter.name)
+            assertEquals(FilterCategory.CINEMATIC, filter.category)
+        }
+    }
+
+    @Test
+    fun filterCatalog_containsAllClassicSignatureFilters() {
+        val classicPresets = listOf(
+            "Super 8 Retro",
+            "Kodachrome 64",
+            "Polaroid 600",
+            "1998 Flashback",
+            "Disposable 90s",
+            "Vintage Summer",
+            "Portra 400",
+            "Classic Chrome",
+            "Gold 200",
+            "Dusty Memories",
+            "Sepia Story",
+            "Warm Sepia",
+            "VCR Glitch Film",
+            "Tri-X 400 B&W"
+        )
+
+        classicPresets.forEach { name ->
+            val filter = FilterCatalog.filters.find { it.name == name }
+            assertNotNull("Classic signature preset '$name' must exist in FilterCatalog", filter)
+        }
+    }
+
+    @Test
     fun filmBorderCatalog_hasExactly15UniqueBorders() {
         val borders = FilmBorderCatalog.borders
         assertEquals("Film border catalog must contain exactly 15 borders", 15, borders.size)

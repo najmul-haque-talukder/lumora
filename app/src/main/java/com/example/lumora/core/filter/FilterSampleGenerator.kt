@@ -1,15 +1,21 @@
 package com.example.lumora.core.filter
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import com.example.lumora.data.model.FilterPreset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 object FilterSampleGenerator {
     private var cachedBaseBitmap: Bitmap? = null
+    private val thumbnailCache = ConcurrentHashMap<String, Bitmap>()
 
     /**
      * Creates and caches a high-quality sample photographic base bitmap (180x220)
@@ -81,5 +87,70 @@ object FilterSampleGenerator {
 
         cachedBaseBitmap = bitmap
         return bitmap
+    }
+
+    /**
+     * Optimized thumbnail generation with bitmap downsampling on Dispatchers.IO.
+     * Caches generated thumbnails for instantaneous UI scrolling.
+     */
+    suspend fun getFilteredThumbnail(
+        filterEngine: FilterEngine,
+        preset: FilterPreset,
+        intensity: Float = 1.0f,
+        targetWidth: Int = 90,
+        targetHeight: Int = 110
+    ): Bitmap = withContext(Dispatchers.IO) {
+        val cacheKey = "${preset.id}_${(intensity * 100).toInt()}_${targetWidth}x${targetHeight}"
+        thumbnailCache[cacheKey]?.let {
+            if (!it.isRecycled) return@withContext it
+        }
+
+        val base = getBaseSampleBitmap()
+        val scaledBase = if (base.width != targetWidth || base.height != targetHeight) {
+            Bitmap.createScaledBitmap(base, targetWidth, targetHeight, true)
+        } else {
+            base
+        }
+
+        val filtered = filterEngine.applyFilter(scaledBase, preset, intensity)
+        thumbnailCache[cacheKey] = filtered
+        filtered
+    }
+
+    /**
+     * Decodes and downsamples a bitmap from a file path using inSampleSize on Dispatchers.IO.
+     */
+    suspend fun decodeSampledBitmapFromFile(
+        filePath: String,
+        reqWidth: Int,
+        reqHeight: Int
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            val options = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            BitmapFactory.decodeFile(filePath, options)
+            options.inSampleSize = calculateInSampleSize(options, reqWidth, reqHeight)
+            options.inJustDecodeBounds = false
+            BitmapFactory.decodeFile(filePath, options)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Calculates optimal inSampleSize power-of-two factor for decoding image bounds.
+     */
+    fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
+        val (height: Int, width: Int) = options.outHeight to options.outWidth
+        var inSampleSize = 1
+        if (height > reqHeight || width > reqWidth) {
+            val halfHeight: Int = height / 2
+            val halfWidth: Int = width / 2
+            while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize
     }
 }

@@ -96,7 +96,10 @@ class EditorViewModelTest {
             dateStampRenderer = dateStampRenderer,
             imageExporter = imageExporter,
             savedStateHandle = SavedStateHandle()
-        )
+        ).apply {
+            defaultDispatcher = testDispatcher
+            ioDispatcher = testDispatcher
+        }
 
         // Initialize with a dummy image path to seed historyIndex = 0
         viewModel.initImage("test_image.jpg")

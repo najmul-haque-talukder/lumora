@@ -15,6 +15,8 @@ import com.example.lumora.data.model.FilterCatalog
 import com.example.lumora.data.repository.EditProjectRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -42,6 +45,16 @@ class GalleryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val editProjectRepository: EditProjectRepository
 ) : ViewModel() {
+
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+    internal constructor(
+        context: Context,
+        editProjectRepository: EditProjectRepository,
+        ioDispatcher: CoroutineDispatcher
+    ) : this(context, editProjectRepository) {
+        this.ioDispatcher = ioDispatcher
+    }
 
     private val _uiState = MutableStateFlow(GalleryUiState())
     val uiState: StateFlow<GalleryUiState> = _uiState.asStateFlow()
@@ -94,77 +107,134 @@ class GalleryViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             val photosList = mutableListOf<GalleryPhoto>()
 
-            // 1. Load captured photos from cache dir
-            val captureDir = File(context.cacheDir, "lumora_captures")
-            if (captureDir.exists()) {
-                captureDir.listFiles()?.filter { it.extension in listOf("jpg", "png", "jpeg") }?.forEach { file ->
-                    photosList.add(
-                        GalleryPhoto(
-                            uri = file.absolutePath,
-                            title = file.nameWithoutExtension,
-                            dateTaken = file.lastModified(),
-                            resolution = "2048x1536",
-                            filterName = "Kodak Gold 200",
-                            isLumoraCapture = true,
-                            isEdited = false
-                        )
-                    )
-                }
-            }
-
-            // 2. Load device photos from MediaStore if storage permission is granted
-            try {
-                val storagePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Manifest.permission.READ_MEDIA_IMAGES
-                } else {
-                    Manifest.permission.READ_EXTERNAL_STORAGE
-                }
-                if (ContextCompat.checkSelfPermission(context, storagePermission) == PackageManager.PERMISSION_GRANTED) {
-                    val projection = arrayOf(
-                        MediaStore.Images.Media._ID,
-                        MediaStore.Images.Media.DISPLAY_NAME,
-                        MediaStore.Images.Media.DATE_TAKEN,
-                        MediaStore.Images.Media.WIDTH,
-                        MediaStore.Images.Media.HEIGHT
-                    )
-                    val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC"
-                    context.contentResolver?.query(
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        projection,
-                        null,
-                        null,
-                        sortOrder
-                    )?.use { cursor ->
-                        val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                        val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-                        val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
-                        val widthColumn = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
-                        val heightColumn = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
-
-                        while (cursor.moveToNext()) {
-                            val id = cursor.getLong(idColumn)
-                            val name = cursor.getString(nameColumn) ?: "Device Photo"
-                            val dateTaken = cursor.getLong(dateColumn)
-                            val width = if (widthColumn >= 0) cursor.getInt(widthColumn) else 1920
-                            val height = if (heightColumn >= 0) cursor.getInt(heightColumn) else 1080
-                            val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-
-                            photosList.add(
-                                GalleryPhoto(
-                                    uri = contentUri.toString(),
-                                    title = name,
-                                    dateTaken = if (dateTaken > 0) dateTaken else System.currentTimeMillis(),
-                                    resolution = "${width}x${height}",
-                                    filterName = null,
-                                    isLumoraCapture = false,
-                                    isEdited = false
-                                )
+            withContext(ioDispatcher) {
+                // 1. Load captured photos from cache dir
+                val captureDir = File(context.cacheDir, "lumora_captures")
+                if (captureDir.exists()) {
+                    captureDir.listFiles()?.filter { it.extension in listOf("jpg", "png", "jpeg") }?.forEach { file ->
+                        photosList.add(
+                            GalleryPhoto(
+                                uri = file.absolutePath,
+                                title = file.nameWithoutExtension,
+                                dateTaken = file.lastModified(),
+                                resolution = "2048x1536",
+                                filterName = "Kodak Gold 200",
+                                isLumoraCapture = true,
+                                isEdited = false
                             )
-                        }
+                        )
                     }
                 }
-            } catch (e: Throwable) {
-                // Ignore exception in unit test or non-Android environment
+
+                // 2. Load device photos from MediaStore if storage permission is granted
+                try {
+                    val storagePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Manifest.permission.READ_MEDIA_IMAGES
+                    } else {
+                        Manifest.permission.READ_EXTERNAL_STORAGE
+                    }
+                    if (ContextCompat.checkSelfPermission(context, storagePermission) == PackageManager.PERMISSION_GRANTED) {
+                        val projection = arrayOf(
+                            MediaStore.Images.Media._ID,
+                            MediaStore.Images.Media.DISPLAY_NAME,
+                            MediaStore.Images.Media.DATE_TAKEN,
+                            MediaStore.Images.Media.WIDTH,
+                            MediaStore.Images.Media.HEIGHT
+                        )
+                        val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC"
+                        context.contentResolver?.query(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            projection,
+                            null,
+                            null,
+                            sortOrder
+                        )?.use { cursor ->
+                            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+                            val widthColumn = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
+                            val heightColumn = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
+
+                            while (cursor.moveToNext()) {
+                                val id = cursor.getLong(idColumn)
+                                val name = cursor.getString(nameColumn) ?: "Device Photo"
+                                val dateTaken = cursor.getLong(dateColumn)
+                                val width = if (widthColumn >= 0) cursor.getInt(widthColumn) else 1920
+                                val height = if (heightColumn >= 0) cursor.getInt(heightColumn) else 1080
+                                val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+
+                                photosList.add(
+                                    GalleryPhoto(
+                                        uri = contentUri.toString(),
+                                        title = name,
+                                        dateTaken = if (dateTaken > 0) dateTaken else System.currentTimeMillis(),
+                                        resolution = "${width}x${height}",
+                                        filterName = null,
+                                        isLumoraCapture = name.contains("LUMORA", ignoreCase = true),
+                                        isEdited = false
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    // Ignore exception in unit test or non-Android environment
+                }
+
+                // Load device videos from MediaStore if storage / media video permission is granted
+                try {
+                    val videoPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Manifest.permission.READ_MEDIA_VIDEO
+                    } else {
+                        Manifest.permission.READ_EXTERNAL_STORAGE
+                    }
+                    if (ContextCompat.checkSelfPermission(context, videoPermission) == PackageManager.PERMISSION_GRANTED) {
+                        val videoProjection = arrayOf(
+                            MediaStore.Video.Media._ID,
+                            MediaStore.Video.Media.DISPLAY_NAME,
+                            MediaStore.Video.Media.DATE_TAKEN,
+                            MediaStore.Video.Media.WIDTH,
+                            MediaStore.Video.Media.HEIGHT
+                        )
+                        val videoSortOrder = "${MediaStore.Video.Media.DATE_TAKEN} DESC"
+                        context.contentResolver?.query(
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                            videoProjection,
+                            null,
+                            null,
+                            videoSortOrder
+                        )?.use { cursor ->
+                            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_TAKEN)
+                            val widthColumn = cursor.getColumnIndex(MediaStore.Video.Media.WIDTH)
+                            val heightColumn = cursor.getColumnIndex(MediaStore.Video.Media.HEIGHT)
+
+                            while (cursor.moveToNext()) {
+                                val id = cursor.getLong(idColumn)
+                                val name = cursor.getString(nameColumn) ?: "Device Video"
+                                val dateTaken = cursor.getLong(dateColumn)
+                                val width = if (widthColumn >= 0) cursor.getInt(widthColumn) else 1920
+                                val height = if (heightColumn >= 0) cursor.getInt(heightColumn) else 1080
+                                val contentUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+
+                                photosList.add(
+                                    GalleryPhoto(
+                                        uri = contentUri.toString(),
+                                        title = name,
+                                        dateTaken = if (dateTaken > 0) dateTaken else System.currentTimeMillis(),
+                                        resolution = "${width}x${height}",
+                                        filterName = null,
+                                        isLumoraCapture = name.contains("LUMORA", ignoreCase = true),
+                                        isEdited = false
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    // Ignore exception in unit test or non-Android environment
+                }
             }
 
             // 3. Load edited projects from repository

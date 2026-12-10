@@ -55,7 +55,7 @@ class GalleryViewModelTest {
         Dispatchers.setMain(testDispatcher)
         fakeContext = TestContext()
         fakeEditProjectRepository = FakeEditProjectRepository()
-        viewModel = GalleryViewModel(fakeContext, fakeEditProjectRepository)
+        viewModel = GalleryViewModel(fakeContext, fakeEditProjectRepository, ioDispatcher = testDispatcher)
     }
 
     @After

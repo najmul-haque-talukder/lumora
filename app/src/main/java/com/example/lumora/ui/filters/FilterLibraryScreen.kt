@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -245,9 +246,10 @@ fun FilterCardItem(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val samplePreviewBitmap = remember(filter.id) {
-        val base = FilterSampleGenerator.getBaseSampleBitmap()
-        filterEngine.applyFilter(base, filter, 1.0f).asImageBitmap()
+    val baseBitmap = remember { FilterSampleGenerator.getBaseSampleBitmap().asImageBitmap() }
+    val samplePreviewBitmap by produceState(initialValue = baseBitmap, key1 = filter.id) {
+        val bitmap = FilterSampleGenerator.getFilteredThumbnail(filterEngine, filter, 1.0f)
+        value = bitmap.asImageBitmap()
     }
 
     Card(
@@ -339,12 +341,18 @@ fun FilterDetailModal(
 ) {
     val filter = detailState.filter
 
-    val samplePreviewBitmap = remember(filter.id, detailState.intensity, detailState.showOriginal) {
-        val base = FilterSampleGenerator.getBaseSampleBitmap()
+    val baseBitmap = remember { FilterSampleGenerator.getBaseSampleBitmap().asImageBitmap() }
+    val samplePreviewBitmap by produceState(
+        initialValue = baseBitmap,
+        key1 = filter.id,
+        key2 = detailState.intensity,
+        key3 = detailState.showOriginal
+    ) {
         if (detailState.showOriginal) {
-            base.asImageBitmap()
+            value = baseBitmap
         } else {
-            filterEngine.applyFilter(base, filter, detailState.intensity).asImageBitmap()
+            val bitmap = FilterSampleGenerator.getFilteredThumbnail(filterEngine, filter, detailState.intensity)
+            value = bitmap.asImageBitmap()
         }
     }
 

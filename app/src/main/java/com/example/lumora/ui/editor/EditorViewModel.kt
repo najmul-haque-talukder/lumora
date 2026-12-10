@@ -29,6 +29,7 @@ import com.example.lumora.data.repository.EditProjectRepository
 import com.example.lumora.data.repository.FilterRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,6 +88,9 @@ class EditorViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
+    internal var defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
@@ -139,7 +143,7 @@ class EditorViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val loadedFull = withContext(Dispatchers.IO) { loadBitmap(imagePath) }
+            val loadedFull = withContext(ioDispatcher) { loadBitmap(imagePath) }
             fullResolutionBitmap = loadedFull
 
             if (projectId != null) {
@@ -353,7 +357,7 @@ class EditorViewModel @Inject constructor(
     private fun renderPreview(doc: EditDocument) {
         val base = previewBaseBitmap ?: return
         renderJob?.cancel()
-        renderJob = viewModelScope.launch(Dispatchers.Default) {
+        renderJob = viewModelScope.launch(defaultDispatcher) {
             _uiState.update { it.copy(isProcessingPreview = true) }
 
             // 1. Rotation & Crop
